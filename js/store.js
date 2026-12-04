@@ -1,0 +1,50 @@
+/* SİRÂC — Yerel depolama (localStorage + IndexedDB video blobları)
+   Not: Supabase bağlanana kadar tüm kullanıcı verisi bu cihazda tutulur. */
+const Store = (() => {
+  const K = "sirac.v1.";
+  const mem = {};
+  const get = (k, d) => { try { const v = localStorage.getItem(K + k); return v == null ? (mem[k] ?? d) : JSON.parse(v); } catch { return mem[k] ?? d; } };
+  const set = (k, v) => { mem[k] = v; try { localStorage.setItem(K + k, JSON.stringify(v)); } catch {} return v; };
+  const upd = (k, d, fn) => set(k, fn(get(k, d)));
+
+  /* ---- IndexedDB ---- */
+  let dbp;
+  function db() {
+    if (dbp) return dbp;
+    dbp = new Promise((res, rej) => {
+      if (!("indexedDB" in window)) return rej(new Error("IndexedDB yok"));
+      const r = indexedDB.open("sirac", 1);
+      r.onupgradeneeded = () => { r.result.createObjectStore("videos", { keyPath: "id" }); };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    return dbp;
+  }
+  async function idb(mode, fn) {
+    const d = await db();
+    return new Promise((res, rej) => { const tx = d.transaction("videos", mode); const st = tx.objectStore("videos"); const out = fn(st); tx.oncomplete = () => res(out && out.result !== undefined ? out.result : out); tx.onerror = () => rej(tx.error); });
+  }
+
+  return {
+    get, set, upd,
+    settings: () => get("settings", { aiProvider: "none", geminiKey: "", geminiModel: "gemini-2.5-flash", workerUrl: "", elevenVoice: "", voiceStyle: "kalin", format: "9:16", quality: "720", music: true, subs: true }),
+    saveSettings: (s) => set("settings", s),
+    profile: () => get("profile", null),
+    // favoriler / geçmiş
+    isFav: (id) => get("favs", []).includes(id),
+    toggleFav: (id) => { let on; upd("favs", [], a => { on = !a.includes(id); return on ? [id, ...a] : a.filter(x => x !== id); }); return on; },
+    addHistory: (item) => upd("history", [], a => [{ ...item, at: Date.now() }, ...a.filter(x => x.id !== item.id)].slice(0, 60)),
+    setProgress: (id, t, d) => upd("progress", {}, o => { o[id] = { t, d, at: Date.now() }; return o; }),
+    progress: (id) => get("progress", {})[id],
+    addQuestion: (q) => upd("questions", [], a => [q, ...a].slice(0, 100)),
+    // kullanım sayaçları (yönetici paneli maliyet takibi)
+    track: (kind, n = 1) => upd("usage", {}, u => { const day = new Date().toISOString().slice(0, 10); u[day] = u[day] || {}; u[day][kind] = (u[day][kind] || 0) + n; return u; }),
+    // video blobları
+    saveVideo: (v) => idb("readwrite", st => st.put(v)),
+    getVideo: (id) => idb("readonly", st => st.get(id)),
+    allVideos: () => idb("readonly", st => st.getAll()).then(a => (a || []).sort((x, y) => y.createdAt - x.createdAt)),
+    delVideo: (id) => idb("readwrite", st => st.delete(id)),
+    // içerik onay durumu (yönetici)
+    status: (topicId) => get("approvals", {})[topicId] || "taslak",
+    setStatus: (topicId, s) => upd("approvals", {}, o => { o[topicId] = s; return o; })
+  };
+})();

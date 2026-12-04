@@ -1,0 +1,150 @@
+/* SİRÂC — Dış servisler
+   Gerçek ve anahtarsız: api.alquran.cloud (Kur'an Arapça + Diyanet meali), fawazahmed0/hadith-api (jsDelivr).
+   Anahtar gerektiren: Gemini (kullanıcının kendi anahtarı, yalnız bu cihazda) veya SİRÂC Worker (sunucu tarafı anahtarlar:
+   LLM + ElevenLabs + görsel üretim). Bağlı olmayan servis çalışıyormuş gibi gösterilmez. */
+
+const SURAHS = ["Fâtiha","Bakara","Âl-i İmrân","Nisâ","Mâide","En'âm","A'râf","Enfâl","Tevbe","Yûnus","Hûd","Yûsuf","Ra'd","İbrâhîm","Hicr","Nahl","İsrâ","Kehf","Meryem","Tâhâ","Enbiyâ","Hac","Mü'minûn","Nûr","Furkân","Şuarâ","Neml","Kasas","Ankebût","Rûm","Lokmân","Secde","Ahzâb","Sebe'","Fâtır","Yâsîn","Sâffât","Sâd","Zümer","Mü'min","Fussilet","Şûrâ","Zuhruf","Duhân","Câsiye","Ahkâf","Muhammed","Fetih","Hucurât","Kâf","Zâriyât","Tûr","Necm","Kamer","Rahmân","Vâkıa","Hadîd","Mücâdele","Haşr","Mümtehine","Saf","Cuma","Münâfikûn","Teğâbün","Talâk","Tahrîm","Mülk","Kalem","Hâkka","Meâric","Nûh","Cin","Müzzemmil","Müddessir","Kıyâmet","İnsân","Mürselât","Nebe'","Nâziât","Abese","Tekvîr","İnfitâr","Mutaffifîn","İnşikâk","Bürûc","Târık","A'lâ","Gâşiye","Fecr","Beled","Şems","Leyl","Duhâ","İnşirâh","Tîn","Alak","Kadir","Beyyine","Zilzâl","Âdiyât","Kâria","Tekâsür","Asr","Hümeze","Fîl","Kureyş","Mâûn","Kevser","Kâfirûn","Nasr","Tebbet","İhlâs","Felak","Nâs"];
+
+/* Günün ayeti için seçilmiş, bağlamı tek başına anlaşılır ayetler */
+const DAILY_AYAT = ["2:186","2:286","3:139","3:173","3:190","9:40","13:28","14:7","16:97","17:23","17:80","18:10","20:25-28","21:87","24:35","25:63","28:24","29:69","31:17","33:41-42","39:10","39:53","40:60","41:30","42:36","49:10","49:13","55:13","57:4","58:11","65:2-3","67:2","93:3-5","94:5-6","103:1-3","112:1-4","2:152","2:153","2:255","3:8","7:56","8:46","11:88","12:87","16:90","16:128","20:114","23:115","35:28","50:16"];
+
+const API = (() => {
+  const cacheGet = (k) => Store.get("c." + k, null);
+  const cacheSet = (k, v) => Store.set("c." + k, v);
+  async function j(url, opt) {
+    const r = await fetch(url, opt);
+    if (!r.ok) { let t = ""; try { t = await r.text(); } catch {} throw new Error(`HTTP ${r.status} ${t.slice(0, 200)}`); }
+    return r.json();
+  }
+
+  /* ---------- KUR'AN ---------- */
+  function parseRef(ref) { const [s, a] = ref.split(":"); const [a1, a2] = a.split("-").map(Number); return { s: +s, a1, a2: a2 || a1 }; }
+  function refLabel(ref) { const p = parseRef(ref); return `${SURAHS[p.s - 1]} Suresi ${p.s}:${p.a1}${p.a2 !== p.a1 ? "-" + p.a2 : ""}`; }
+  async function ayat(ref, max = 14) {
+    const ck = "ay." + ref; const c = cacheGet(ck); if (c) return c;
+    const p = parseRef(ref); const lim = Math.min(p.a2 - p.a1 + 1, max);
+    const q = `?offset=${p.a1 - 1}&limit=${lim}`;
+    const [ar, tr] = await Promise.all([
+      j(`https://api.alquran.cloud/v1/surah/${p.s}/quran-uthmani${q}`),
+      j(`https://api.alquran.cloud/v1/surah/${p.s}/tr.diyanet${q}`)
+    ]);
+    const out = ar.data.ayahs.map((x, i) => ({ s: p.s, n: x.numberInSurah, ar: x.text, tr: tr.data.ayahs[i]?.text || "" }));
+    const res = { ref, label: refLabel(ref), surah: SURAHS[p.s - 1], truncated: (p.a2 - p.a1 + 1) > lim, items: out };
+    cacheSet(ck, res); return res;
+  }
+  async function searchQuran(q) {
+    const kw = q.trim().split(/\s+/).sort((a, b) => b.length - a.length)[0];
+    if (!kw || kw.length < 3) return [];
+    try {
+      const r = await j(`https://api.alquran.cloud/v1/search/${encodeURIComponent(kw.toLocaleLowerCase("tr"))}/all/tr.diyanet`);
+      return (r.data?.matches || []).slice(0, 12).map(m => ({ s: m.surah.number, n: m.numberInSurah, tr: m.text, label: `${SURAHS[m.surah.number - 1]} ${m.surah.number}:${m.numberInSurah}` }));
+    } catch (e) { return []; }
+  }
+
+  /* ---------- HADİS (Sahîh-i Buhârî, Türkçe) ---------- */
+  async function hadith(n) {
+    const ck = "hd." + n; const c = cacheGet(ck); if (c) return c;
+    const r = await j(`https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/tur-bukhari/${n}.json`);
+    const h = (r.hadiths || [])[0];
+    if (!h || !h.text || h.text.length < 25) throw new Error("boş");
+    const out = { n: h.hadithnumber || n, text: h.text, book: "Sahîh-i Buhârî", grade: "Sahih", ref: h.reference ? `Kitap ${h.reference.book}, Hadis ${h.reference.hadith}` : "" };
+    cacheSet(ck, out); return out;
+  }
+
+  function daySeed(off = 0) { const d = new Date(); return Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5)) + off; }
+
+  async function dailyAyah() { const ref = DAILY_AYAT[daySeed() % DAILY_AYAT.length]; return ayat(ref); }
+  async function dailyHadith() {
+    let seed = daySeed();
+    for (let i = 0; i < 4; i++) { const n = 1 + ((seed * 7919 + i * 131) % 7500); try { return await hadith(n); } catch {} }
+    throw new Error("Hadis servisine ulaşılamadı");
+  }
+
+  /* ---------- YAPAY ZEKÂ ---------- */
+  const SYSTEM = `Sen SİRÂC'ın araştırma motoru SİRÂC AI'sın. Türkçe, saygılı, sıcak ve derinlikli cevap verirsin.
+KESİN KURALLAR:
+- Kur'an'dan alıntı yaptığında sure adı ve ayet numarasını ver; ayet metnini uydurma, emin değilsen yalnız numarayı ver.
+- Hadis aktarırken kitap adını (Buhârî, Müslim vb.) ve biliyorsan bab/numarasını ver; sıhhat durumunu (sahih, hasen, zayıf, mevzû) açıkça belirt. Zayıf veya uydurma rivayeti sahih gibi sunma. Numaradan emin değilsen numara yazma.
+- Gayb konularında (ahiret, kıyamet, cin, melek) Kur'an ve sahih hadisin bildirdiğinin ötesine geçme; doğrulanmamış ayrıntı üretme.
+- Alimler veya mezhepler arasında ihtilaf varsa görüşleri adil biçimde karşılaştır.
+- Kesin olmayan konularda kesin hüküm verme. Fıkhi/fetva niteliğindeki sorularda Diyanet İşleri Başkanlığı veya yetkin bir alime danışılması gerektiğini açıkça belirt.
+- Acı çeken insanların acısını küçümseme, mağduru suçlama. Gerektiğinde profesyonel destek önermekten çekinme.
+- Kaynakları sonunda "Kaynaklar" başlığıyla listele.
+Biçim: Markdown; kısa paragraflar, gerektiğinde başlıklar.`;
+  const MODES = {
+    kisa: "Cevabı en fazla 120 kelimeyle, özlü ver. En az bir Kur'an referansı ekle.",
+    ayrintili: "Cevabı 350-600 kelime arasında, başlıklarla ver: Kısa Cevap, Kur'an'da, Hadislerde, Alimlerin Açıklamaları, Farklı Görüşler, Çıkarılacak Ders, Kaynaklar.",
+    akademik: "Akademik bir üslupla, terimleri açıklayarak, tefsir ve hadis literatürüne (İbn Kesîr, Taberî, Kurtubî, Buhârî, Müslim, TDV İslâm Ansiklopedisi) atıflarla 500-800 kelimelik bir açıklama yaz. İhtilafları ve rivayetlerin sıhhat durumunu ayrıca belirt."
+  };
+  function aiReady() { const s = Store.settings(); return (s.aiProvider === "gemini" && s.geminiKey) || (s.aiProvider === "worker" && s.workerUrl); }
+  function workerReady() { const s = Store.settings(); return !!(s.aiProvider === "worker" && s.workerUrl); }
+
+  async function llm({ system, prompt, search = false, json = false }) {
+    const s = Store.settings();
+    Store.track("ai_calls"); Store.track("ai_chars", (system + prompt).length);
+    if (s.aiProvider === "worker" && s.workerUrl) {
+      const r = await j(s.workerUrl.replace(/\/$/, "") + "/ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ system, prompt, search, json }) });
+      return { text: r.text || "", sources: r.sources || [] };
+    }
+    if (s.aiProvider === "gemini" && s.geminiKey) {
+      const body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: json ? 0.6 : 0.4 } };
+      if (search) body.tools = [{ google_search: {} }];
+      if (json && !search) body.generationConfig.responseMimeType = "application/json";
+      const r = await j(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(s.geminiModel || "gemini-2.5-flash")}:generateContent?key=${encodeURIComponent(s.geminiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const c = r.candidates?.[0];
+      const text = (c?.content?.parts || []).map(p => p.text || "").join("");
+      const sources = (c?.groundingMetadata?.groundingChunks || []).map(g => g.web).filter(Boolean).map(w => ({ title: w.title, url: w.uri }));
+      if (!text) throw new Error(c?.finishReason ? "Model cevap vermedi: " + c.finishReason : "Boş cevap");
+      return { text, sources };
+    }
+    throw new Error("Yapay zekâ servisi bağlı değil");
+  }
+
+  async function ask(question, mode, context) {
+    const prompt = `${MODES[mode] || MODES.ayrintili}\n\nKullanıcının sorusu: ${question}\n\n${context ? "SİRÂC kütüphanesinden ve Kur'an aramasından ilgili bağlam (doğrulanmış metinler):\n" + context : ""}`;
+    return llm({ system: SYSTEM, prompt, search: true });
+  }
+
+  const SCENE_IDS = ["gece","nur","firtina","ates","col","deniz","magara","magara-ic","dag","sehir","saray","mescid","bahce","kitap","safak"];
+  async function script({ title, context, seconds = 90 }) {
+    const n = Math.max(5, Math.min(9, Math.round(seconds / 13)));
+    const prompt = `"${title}" konusu için ${seconds} saniyelik, Türkçe, sinematik bir belgesel video senaryosu yaz.
+Kurallar: ${n} sahne. Her sahnede anlatıcı metni 20-34 kelime; derin, etkileyici, ölçülü bir belgesel dili. İlk sahne merak uyandırsın, son sahne ders ve etkileyici kapanış olsun.
+Allah tasvir edilmez; peygamberlerin yüzü ve bedeni gösterilmez; insanlar yalnız uzak siluet olarak ima edilir. Kur'an'da bildirilmeyen isim, sayı, tarih uydurma. Ayet metni yazacaksan yalnız aşağıdaki bağlamdaki meali kullan.
+Her sahne için "scene" alanını şu listeden seç: ${SCENE_IDS.join(", ")}. "cam" alanı: push, pull, pan, rise, slow. "visual": görsel üretim için İngilizce kısa sinematik betim (yüz yok).
+Yalnızca şu JSON'u döndür: {"title":"...","scenes":[{"scene":"...","cam":"...","text":"...","visual":"..."}]}
+Bağlam:\n${context}`;
+    const r = await llm({ system: SYSTEM, prompt, json: true });
+    let t = r.text.trim().replace(/^```(json)?/i, "").replace(/```$/, "").trim();
+    const a = t.indexOf("{"), b = t.lastIndexOf("}");
+    const o = JSON.parse(t.slice(a, b + 1));
+    o.scenes = (o.scenes || []).filter(x => x.text).map(x => ({ scene: SCENE_IDS.includes(x.scene) ? x.scene : "nur", cam: x.cam || "push", text: String(x.text).trim(), visual: x.visual || "" }));
+    if (!o.scenes.length) throw new Error("Senaryo boş döndü");
+    return o;
+  }
+
+  /* ---------- SES (ElevenLabs — yalnız Worker üzerinden) ---------- */
+  async function tts(text, style) {
+    const s = Store.settings();
+    if (!workerReady()) throw new Error("Worker bağlı değil");
+    Store.track("tts_chars", text.length);
+    const r = await fetch(s.workerUrl.replace(/\/$/, "") + "/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, style: style || s.voiceStyle, voice: s.elevenVoice || undefined }) });
+    if (!r.ok) throw new Error("TTS HTTP " + r.status + " " + (await r.text()).slice(0, 160));
+    return r.arrayBuffer();
+  }
+  /* ---------- GÖRSEL (Worker) ---------- */
+  async function image(prompt, aspect) {
+    const s = Store.settings();
+    if (!workerReady()) throw new Error("Worker bağlı değil");
+    Store.track("images");
+    const r = await j(s.workerUrl.replace(/\/$/, "") + "/image", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt, aspect }) });
+    if (!r.b64 && !r.url) throw new Error("Görsel dönmedi");
+    return r.b64 ? "data:image/png;base64," + r.b64 : r.url;
+  }
+  async function workerHealth() {
+    const s = Store.settings(); if (!s.workerUrl) return null;
+    try { return await j(s.workerUrl.replace(/\/$/, "") + "/health"); } catch (e) { return { error: e.message }; }
+  }
+
+  return { ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
+})();
