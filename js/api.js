@@ -99,15 +99,24 @@ Biçim: Markdown; kısa paragraflar, gerektiğinde başlıklar.`;
       };
       let r;
       try { r = await call(s.geminiModel || "gemini-3.5-flash-lite"); }
-      catch (e) {
-        if (/API key not valid|API_KEY_INVALID/i.test(e.message)) throw new Error("Google anahtarı geçersiz buldu. AI Studio'da anahtar satırındaki kopyala simgesiyle anahtarın tamamını kopyalayıp yeniden yapıştır.");
+      catch (err) { let e = err;
+        if (/HTTP 429/.test(e.message)) {
+          // 1) Web araması (Google Search) ücretsiz katmanda kotasız olabilir: aramasız tekrar dene
+          if (body.tools) { delete body.tools; try { r = await call(s.geminiModel || "gemini-3.5-flash-lite"); r._noSearch = true; Store.saveSettings({ ...Store.settings(), noSearchUntil: Date.now() + 6 * 3600e3 }); } catch (e2) { e = e2; } }
+          // 2) Bu modelin ücretsiz kotası yoksa erişilebilir başka bir flash modeli dene
+          if (!r) { try { const L = await j(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200`, { headers: authH(false) }); const alts = (L.models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent")).map(m => m.name.replace("models/", "")).filter(n => /^gemini-[\d.]+-flash/.test(n) && !/(image|tts|audio|live|exp)/.test(n) && n !== s.geminiModel); for (const m of alts.slice(0, 4)) { try { r = await call(m); Store.saveSettings({ ...Store.settings(), geminiModel: m }); break; } catch { } } } catch { } }
+          if (!r) { const wait = (e.message.match(/retry in ([\d.]+)s/i) || [])[1]; throw new Error(/limit: ?0\b/.test(e.message) ? "Bu Google hesabının ücretsiz kotası bu model için 0 görünüyor. AI Studio'da 'Faturalandırmayı ayarla' gerekebilir ya da kota sıfırlanınca tekrar dene." : `Google ücretsiz kota sınırına ulaşıldı.${wait ? " Yaklaşık " + Math.ceil(wait) + " sn sonra" : " Biraz sonra"} tekrar dene.`); }
+        }
+        if (!r && /API key not valid|API_KEY_INVALID/i.test(e.message)) throw new Error("Google anahtarı geçersiz buldu. AI Studio'da anahtar satırındaki kopyala simgesiyle anahtarın tamamını kopyalayıp yeniden yapıştır.");
         if (/ACCESS_TOKEN_TYPE_UNSUPPORTED/i.test(e.message)) throw new Error("Google bu AQ. anahtar türünü bu hesap için REST erişiminde kabul etmiyor. AI Studio'da yeni anahtar oluşturmayı dene; olmazsa SİRÂC Worker kullanılmalı.");
-        if (!/HTTP (404|400)/.test(e.message)) throw e;
+        if (!r && !/HTTP (404|400)/.test(e.message)) throw e;
+        if (!r) {
         // Model kapatıldıysa: hatadaki önerilen modeli ya da hesabın erişebildiği güncel bir flash modelini bul
         let next = (e.message.match(/models\/(gemini-[\w.-]+)/g) || []).map(x => x.replace("models/", "")).find(m => m !== s.geminiModel);
         if (!next) { try { const L = await j(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200`, { headers: authH(false) }); const ok = (L.models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent")).map(m => m.name.replace("models/", "")).filter(n => /^gemini-[\d.]+-flash/.test(n) && !/(image|tts|audio|live|preview|exp)/.test(n)); ok.sort((a, b) => parseFloat(b.slice(7)) - parseFloat(a.slice(7))); next = ok[0]; } catch { } }
         if (!next) throw e;
         r = await call(next); Store.saveSettings({ ...Store.settings(), geminiModel: next });
+        }
       }
       const c = r.candidates?.[0];
       const text = (c?.content?.parts || []).map(p => p.text || "").join("");

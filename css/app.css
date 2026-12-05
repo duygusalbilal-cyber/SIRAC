@@ -281,3 +281,4 @@ hr.g{border:0;height:1px;background:linear-gradient(90deg,transparent,var(--line
 .rec-on{background:rgba(255,80,80,.18)!important;border-color:#ff6b6b!important;color:#ffb3b3!important;animation:recp 1.2s infinite}
 @keyframes recp{50%{opacity:.6}}
 .scene-edit textarea.teleprompter{font-size:19px;line-height:1.6;color:#fff6dc}
+.secret{-webkit-text-security:disc;text-security:disc}
