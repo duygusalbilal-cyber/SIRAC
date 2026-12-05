@@ -94,6 +94,7 @@ Biçim: Markdown; kısa paragraflar, gerektiğinde başlıklar.`;
       let r;
       try { r = await call(s.geminiModel || "gemini-3.5-flash-lite"); }
       catch (e) {
+        if (/API key not valid|API_KEY_INVALID/i.test(e.message)) throw new Error("Gemini anahtarı geçersiz. AI Studio'da anahtar satırındaki kopyala simgesiyle tam anahtarı (AIza… 39 karakter) kopyalayıp yeniden yapıştır.");
         if (!/HTTP (404|400)/.test(e.message)) throw e;
         // Model kapatıldıysa: hatadaki önerilen modeli ya da hesabın erişebildiği güncel bir flash modelini bul
         let next = (e.message.match(/models\/(gemini-[\w.-]+)/g) || []).map(x => x.replace("models/", "")).find(m => m !== s.geminiModel);
