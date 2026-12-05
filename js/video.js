@@ -16,7 +16,7 @@ const Producer = (() => {
     if (!window.MediaRecorder) return null;
     return c.find(m => { try { return MediaRecorder.isTypeSupported(m); } catch { return false; } }) || "";
   }
-  function dims(format, q) { const big = q === "1080"; return format === "16:9" ? (big ? [1920, 1080] : [1280, 720]) : (big ? [1080, 1920] : [720, 1280]); }
+  function dims(format, q) { if (q === "4k") return format === "16:9" ? [1920, 1080] : [1080, 1920]; const big = q === "1080"; return format === "16:9" ? (big ? [1920, 1080] : [1280, 720]) : (big ? [1080, 1920] : [720, 1280]); }
   function words(t) { return t.trim().split(/\s+/).length; }
   function chunks(text, maxW = 8) { const w = text.split(/\s+/); const out = []; let cur = []; for (const x of w) { cur.push(x); if (cur.length >= maxW || /[.!?…:;]$/.test(x) && cur.length >= 4) { out.push(cur.join(" ")); cur = []; } } if (cur.length) out.push(cur.join(" ")); return out; }
   const fmt = (s) => { const h = String(Math.floor(s / 3600)).padStart(2, "0"), m = String(Math.floor(s % 3600 / 60)).padStart(2, "0"), sec = (s % 60).toFixed(3).padStart(6, "0"); return `${h}:${m}:${sec}`; };
@@ -192,6 +192,7 @@ const Producer = (() => {
       await Promise.all([document.fonts?.load?.("700 40px Cinzel"), document.fonts?.load?.("700 30px Manrope"), document.fonts?.load?.("italic 500 30px 'Cormorant Garamond'"), loadLogo()].filter(Boolean)).catch(() => { });
       const pl = plan(sc.scenes, job.title); const vttText = vtt(pl);
       setStage("subs", "done", `${pl.scenes.reduce((a, s) => a + s.cues.length, 0)} altyazı satırı · ${Math.round(pl.total)} sn`);
+      if (cfg.quality === "4k") return await serverRender(cfg, sc, pl, vttText, ayahs, topic, ac, own, voiced, W, H);
       // 7 render
       setStage("render", "run", "0%");
       const mime = pickMime(); if (mime === null) throw new Error("Bu tarayıcı video kaydını (MediaRecorder) desteklemiyor");
@@ -247,6 +248,44 @@ const Producer = (() => {
       emit(); throw e;
     }
   }
+  /* ---------- 4K: girdileri hazırla ve GitHub'a gönder ---------- */
+  function wav(buf) { const ch = buf.numberOfChannels, sr = buf.sampleRate, n = buf.length; const L = buf.getChannelData(0), R = ch > 1 ? buf.getChannelData(1) : L;
+    const ab = new ArrayBuffer(44 + n * 2), v = new DataView(ab); const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) { const x = Math.max(-1, Math.min(1, (L[i] + R[i]) / 2)); v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true); } return new Blob([ab], { type: "audio/wav" }); }
+  async function serverRender(cfg, sc, pl, vttText, ayahs, topic, ac, own, voiced, W, H) {
+    if (!API.ghReady()) throw new Error("4K için Ayarlar'da GitHub anahtarı gerekli");
+    setStage("render", "run", "Sahne görselleri hazırlanıyor");
+    const files = [];
+    for (const [i, s] of pl.scenes.entries()) {
+      const c = document.createElement("canvas"); const x = c.getContext("2d");
+      if (s.img) { const iw = s.img.naturalWidth || s.img.width, ih = s.img.naturalHeight || s.img.height; const sc2 = Math.max(W / iw, H / ih, 1); c.width = Math.max(W, Math.round(iw * Math.min(sc2, 1.5))); c.height = Math.round(c.width * H / W); const r = Math.max(c.width / iw, c.height / ih); x.drawImage(s.img, (c.width - iw * r) / 2, (c.height - ih * r) / 2, iw * r, ih * r); }
+      else { c.width = W; c.height = H; Scenes.draw(x, W, H, s.scene, 2 + i * 3, .5, "slow", i); }
+      files.push({ name: `s${i}.jpg`, blob: await new Promise(r => c.toBlob(r, "image/jpeg", .92)) });
+    }
+    setStage("render", "run", "Ses miksajı yapılıyor");
+    const SR = 44100; const oac = new OfflineAudioContext(2, Math.ceil(pl.total * SR), SR);
+    const mix = oac.createGain(); mix.connect(oac.destination);
+    const mus = cfg.music !== false ? music(oac, mix, pl.total) : null; const t0 = 0;
+    pl.scenes.forEach((s, i) => { if (s.audio) { const src = oac.createBufferSource(); src.buffer = s.audio; const g = oac.createGain();
+        if (s.own) { src.playbackRate.value = s.rate || 1; const hp = oac.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 70; const ls = oac.createBiquadFilter(); ls.type = "lowshelf"; ls.frequency.value = 200; ls.gain.value = cfg.deepen ? 7 : 3; const cp = oac.createDynamicsCompressor(); cp.threshold.value = -22; cp.ratio.value = 4; g.gain.value = 1.4; src.connect(hp).connect(ls).connect(cp).connect(g).connect(mix); } else src.connect(g).connect(mix);
+        src.start(t0 + s.start + .35); if (mus) { mus.gain.setTargetAtTime(.12, t0 + s.start + .2, .3); mus.gain.setTargetAtTime(.3, t0 + s.start + .35 + (s.audioDur || s.audio.duration), .6); } }
+      if (i > 0 && mus) boom(oac, mix, t0 + s.start); });
+    const rendered = await oac.startRendering(); files.push({ name: "audio.wav", blob: wav(rendered) });
+    // küçük resim
+    let thumb = ""; try { const tc = document.createElement("canvas"); tc.width = 480; tc.height = Math.round(480 * H / W); await loadLogo(); frame(tc.getContext("2d"), tc.width, tc.height, pl, 2.4, { subs: false }); thumb = tc.toDataURL("image/jpeg", .8); } catch { }
+    const [W4, H4] = cfg.format === "16:9" ? [3840, 2160] : [2160, 3840];
+    const jobJson = { id: job.id, title: job.title, W: W4, H: H4, subs: cfg.subs !== false, endCard: pl.endCard, audio: "audio.wav", scenes: pl.scenes.map((s, i) => ({ img: `s${i}.jpg`, start: s.start, dur: s.dur, cam: s.cam, cues: s.cues })) };
+    files.push({ name: "job.json", blob: new Blob([JSON.stringify(jobJson)], { type: "application/json" }) });
+    const sha = await API.submitRender(job.id, files, (m) => setStage("render", "run", m));
+    try { ac.close?.(); } catch { }
+    setStage("render", "done", `GitHub'a gönderildi · ${(files.reduce((a, f) => a + f.blob.size, 0) / 1048576).toFixed(1)} MB`);
+    Store.upd("renders", [], a => [{ id: job.id, sha, title: job.title, startedAt: Date.now(), state: "queued", w: W4, h: H4, format: cfg.format, duration: pl.total, thumb, vtt: vttText, script: sc.scenes.map(s => ({ scene: s.scene, cam: s.cam, text: s.text })), ayat: ayahs.map(a => a.ref), sources: topic?.sources || cfg.sources || ["kuran"], topicId: topic?.id || null, voice: own ? "Kendi sesin" : voiced ? "Yapay zekâ anlatıcı" : "Yok (müzik + altyazı)" }, ...a]);
+    setStage("qc", "run", "GitHub sunucusunda 4K üretiliyor (genelde 5-15 dk)");
+    job.status = "server"; job.renderId = job.id; emit();
+    window.dispatchEvent(new Event("sirac:render"));
+    return job.id;
+  }
   function notify(msg) { Store.upd("notifs", [], a => [{ msg, at: Date.now(), read: false }, ...a].slice(0, 30)); try { if (document.hidden && "Notification" in window && Notification.permission === "granted") new Notification("SİRÂC", { body: msg, icon: "icon.png" }); } catch { } window.dispatchEvent(new Event("sirac:notif")); }
 
   /* ---------- Canlı önizleme (render etmeden; cihaz sesiyle okur) ---------- */
@@ -262,7 +301,7 @@ const Producer = (() => {
     return { stop: () => { stop = true; try { speechSynthesis.cancel(); } catch { } if (aud) aud.pause(); }, total: pl.total };
   }
 
-  return { prepare, Assets, start, get job() { return job; }, on: (f) => { subs.add(f); return () => subs.delete(f); }, cancel: () => { if (job) job.cancel = true; }, clear: () => { if (job && job.status !== "running") { job = null; emit(); } }, livePreview, templateScript, plan, dims, pickMime, STAGES };
+  return { notify, prepare, Assets, start, get job() { return job; }, on: (f) => { subs.add(f); return () => subs.delete(f); }, cancel: () => { if (job) job.cancel = true; }, clear: () => { if (job && job.status !== "running") { job = null; emit(); } }, livePreview, templateScript, plan, dims, pickMime, STAGES };
 })();
 
 function findTopics(q) {

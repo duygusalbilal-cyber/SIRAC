@@ -1,0 +1,57 @@
+name: SİRÂC 4K Render
+
+# Uygulama "4K (sunucuda)" ile üretim başlatınca girdileri 'renders' dalına gönderir.
+on:
+  push:
+    branches: [renders]
+    paths: ['renders/**/job.json']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sirac-render
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: FFmpeg ve yazı tipleri
+        run: |
+          which ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          sudo apt-get install -y fonts-dejavu-core >/dev/null 2>&1 || true
+          mkdir -p render/fonts
+          curl -fsSL -o render/fonts/Cinzel.ttf "https://github.com/google/fonts/raw/main/ofl/cinzel/Cinzel%5Bwght%5D.ttf" || rm -f render/fonts/Cinzel.ttf
+          curl -fsSL -o render/fonts/Cormorant.ttf "https://github.com/google/fonts/raw/main/ofl/cormorantgaramond/CormorantGaramond-Italic%5Bwght%5D.ttf" || rm -f render/fonts/Cormorant.ttf
+          ffmpeg -version | head -1
+
+      - name: 4K render ve yayın
+        env:
+          GH_TOKEN: ${{ github.token }}
+          X264_PRESET: faster
+        run: |
+          set +e
+          for j in renders/*/job.json; do
+            d=$(dirname "$j"); id=$(basename "$d")
+            echo "::group::Render $id"
+            if python3 render/render.py "$d" "SIRAC-4K-$id.mp4"; then
+              title=$(python3 -c "import json,sys;print(json.load(open('$j',encoding='utf-8')).get('title','SİRÂC'))")
+              gh release create "render-$id" "SIRAC-4K-$id.mp4" --title "SİRÂC 4K · $title" --notes "SİRÂC otomatik 4K render · $id" --target "$GITHUB_SHA" || echo "release-failed $id"
+            else
+              gh release create "render-$id-hata" --title "Render hatası · $id" --notes "Render başarısız oldu" --target "$GITHUB_SHA" || true
+              echo "::error::render failed $id"
+            fi
+            echo "::endgroup::"
+          done
+
+      - name: Girdileri temizle
+        if: always()
+        run: |
+          git config user.name "sirac-render"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -r -q renders/ || exit 0
+          git commit -m "Render girdileri temizlendi [skip ci]" && git push || true

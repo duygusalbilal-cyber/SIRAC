@@ -45,3 +45,9 @@ npx wrangler deploy
 - **Görseller:** Varsayılan sahneler prosedürel (kod ile çizilen) sinematik sahnelerdir; gerçekçi 3D için görsel API'si gerekir.
 - **İçerik onayı:** 110 konunun özetleri editör taslağıdır; yönetici panelinden uzman onayı verilene kadar "Taslak" etiketiyle gösterilir.
 - **Hesaplar:** Supabase bağlanana kadar veriler yalnızca kullanılan cihazda durur.
+
+## 4K video (GitHub Actions)
+- Stüdyo → Kalite: **4K · sunucu**. Uygulama sahne görsellerini, miksajı yapılmış sesi ve senaryoyu `renders` dalına gönderir.
+- `.github/workflows/render-4k.yml` FFmpeg ile 3840×2160 / 2160×3840 MP4 üretir (`render/render.py`) ve **Releases**'a `render-<id>` olarak yükler; uygulama bitince Videolarım'a ekler.
+- Gerekli: Ayarlar'da yalnız bu depoya erişen *fine-grained* GitHub anahtarı (Contents: Read and write, Actions: Read-only).
+- Not: Kaynak görseller yapay zekâdan ~1-2K gelir; 4K'ya lanczos + keskinleştirme ile büyütülür.

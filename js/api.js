@@ -336,5 +336,49 @@ Bağlam:\n${context}`;
     return out;
   }
 
-  return { imgProvider, voice, ttsReady, geminiTTSModels, scanModels, scenePrompt, imageReady, geminiImageModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
+  /* ---------- GitHub: 4K sunucu render (Actions) ---------- */
+  function ghRepo() {
+    const s = Store.settings(); if (s.ghRepo && /^[\w.-]+\/[\w.-]+$/.test(s.ghRepo)) return s.ghRepo;
+    const m = location.hostname.match(/^([\w-]+)\.github\.io$/); const seg = location.pathname.split("/").filter(Boolean)[0];
+    return m && seg ? `${m[1]}/${seg}` : "duygusalbilal-cyber/SIRAC";
+  }
+  function ghReady() { return !!Store.settings().ghToken; }
+  async function gh(path, opt = {}) {
+    const r = await fetch(`https://api.github.com/repos/${ghRepo()}${path}`, { ...opt, headers: { "Accept": "application/vnd.github+json", "Authorization": "Bearer " + Store.settings().ghToken, "X-GitHub-Api-Version": "2022-11-28", ...(opt.body ? { "Content-Type": "application/json" } : {}), ...(opt.headers || {}) } });
+    if (r.status === 404 && opt.allow404) return null;
+    if (!r.ok) { let t = ""; try { t = (await r.json()).message || ""; } catch { } throw new Error(`GitHub ${r.status}${t ? ": " + t : ""}`); }
+    return r.status === 204 ? {} : r.json();
+  }
+  async function ghCheck() {
+    const r = await fetch(`https://api.github.com/repos/${ghRepo()}`, { headers: { "Accept": "application/vnd.github+json", "Authorization": "Bearer " + Store.settings().ghToken } });
+    if (!r.ok) throw new Error(r.status === 401 ? "Anahtar geçersiz" : r.status === 404 ? "Depo bulunamadı ya da anahtarın bu depoya erişimi yok" : "GitHub " + r.status);
+    const j2 = await r.json(); if (j2.permissions && !j2.permissions.push) throw new Error("Anahtarın bu depoya yazma izni yok (Contents: Read and write gerekli)");
+    return j2;
+  }
+  async function b64(blob) { const buf = new Uint8Array(await blob.arrayBuffer()); let s = ""; const CH = 0x8000; for (let i = 0; i < buf.length; i += CH) s += String.fromCharCode.apply(null, buf.subarray(i, i + CH)); return btoa(s); }
+  async function submitRender(id, files, onStep) {
+    onStep && onStep("Depo hazırlanıyor");
+    const main = await gh("/git/ref/heads/main"); const mainCommit = await gh(`/git/commits/${main.object.sha}`);
+    let rb = await gh("/git/ref/heads/renders", { allow404: true });
+    if (!rb) { await gh("/git/refs", { method: "POST", body: JSON.stringify({ ref: "refs/heads/renders", sha: main.object.sha }) }); rb = await gh("/git/ref/heads/renders"); }
+    const tree = [];
+    for (const [k, f] of files.entries()) { onStep && onStep(`Dosyalar yükleniyor ${k + 1}/${files.length}`); const bl = await gh("/git/blobs", { method: "POST", body: JSON.stringify({ content: await b64(f.blob), encoding: "base64" }) }); tree.push({ path: `renders/${id}/${f.name}`, mode: "100644", type: "blob", sha: bl.sha }); }
+    onStep && onStep("Render başlatılıyor");
+    const t = await gh("/git/trees", { method: "POST", body: JSON.stringify({ base_tree: mainCommit.tree.sha, tree }) });
+    const c = await gh("/git/commits", { method: "POST", body: JSON.stringify({ message: `4K render: ${id}`, tree: t.sha, parents: [rb.object.sha] }) });
+    await gh("/git/refs/heads/renders", { method: "PATCH", body: JSON.stringify({ sha: c.sha, force: true }) });
+    return c.sha;
+  }
+  async function renderStatus(id, sha) {
+    const rel = await gh(`/releases/tags/render-${id}`, { allow404: true });
+    if (rel && rel.assets?.length) { const a = rel.assets.find(x => /\.mp4$/i.test(x.name)) || rel.assets[0]; return { state: "done", url: a.browser_download_url, size: a.size }; }
+    const bad = await gh(`/releases/tags/render-${id}-hata`, { allow404: true }); if (bad) return { state: "failed" };
+    const runs = await gh(`/actions/runs?branch=renders&per_page=20`, { allow404: true }).catch(() => null);
+    const run = runs?.workflow_runs?.find(r => r.head_sha === sha);
+    if (!run) return { state: "queued" };
+    if (run.status === "completed") return run.conclusion === "success" ? { state: "publishing" } : { state: "failed", url: run.html_url };
+    return { state: run.status === "in_progress" ? "running" : "queued", url: run.html_url };
+  }
+
+  return { ghRepo, ghReady, ghCheck, submitRender, renderStatus, imgProvider, voice, ttsReady, geminiTTSModels, scanModels, scenePrompt, imageReady, geminiImageModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
 })();
