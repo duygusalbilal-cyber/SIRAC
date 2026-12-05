@@ -272,7 +272,7 @@ Bağlam:\n${context}`;
   let lastPoll = 0;
   async function pollImage(prompt, aspect) {
     const s = Store.settings(); const key = (s.pollKey || "").trim();
-    const [w, h] = aspect === "16:9" ? [1280, 720] : [720, 1280];
+    const [w, h] = aspect === "16:9" ? [1920, 1080] : [1080, 1920];
     const gap = key ? 2500 : 16000; const wait = lastPoll + gap - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait));
     lastPoll = Date.now();
     const p = encodeURIComponent(prompt.slice(0, 900)); const seed = Math.floor(Math.random() * 1e9);
