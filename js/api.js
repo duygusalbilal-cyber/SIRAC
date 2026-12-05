@@ -272,7 +272,9 @@ Bağlam:\n${context}`;
   let lastPoll = 0;
   async function pollImage(prompt, aspect) {
     const s = Store.settings(); const key = (s.pollKey || "").trim();
-    const [w, h] = aspect === "16:9" ? [1920, 1080] : [1080, 1920];
+    // FLUX boyutları 16'nın katı olmalı; büyük boyut başarısız olursa küçükle yeniden dene
+    const sizes = aspect === "16:9" ? [[1920, 1088], [1344, 768]] : [[1088, 1920], [768, 1344]];
+    let [w, h] = sizes[0];
     const gap = key ? 2500 : 16000; const wait = lastPoll + gap - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait));
     lastPoll = Date.now();
     const p = encodeURIComponent(prompt.slice(0, 900)); const seed = Math.floor(Math.random() * 1e9);
@@ -281,13 +283,15 @@ Bağlam:\n${context}`;
     let lastErr;
     for (let i = 0; i < 3; i++) {
       try {
-        const r = await fetch(url);
+        if (i > 0) { [w, h] = sizes[1]; }
+        const u2 = url.replace(/width=\d+&height=\d+/, `width=${w}&height=${h}`);
+        const r = await fetch(u2);
         if (r.status === 429) { lastErr = new Error("HTTP 429"); await new Promise(res => setTimeout(res, 16000)); continue; }
         if (!r.ok) throw new Error("HTTP " + r.status);
         const b = await r.blob(); if (!/^image\//.test(b.type) || b.size < 5000) throw new Error("geçersiz görsel");
         Store.track("images"); lastPoll = Date.now();
         return URL.createObjectURL(b);
-      } catch (e) { lastErr = e; if (/Failed to fetch|NetworkError|Load failed/i.test(e.message)) break; await new Promise(res => setTimeout(res, 4000)); }
+      } catch (e) { lastErr = e; if (/Failed to fetch|NetworkError|Load failed/i.test(e.message) && i > 0) break; await new Promise(res => setTimeout(res, 3000)); }
     }
     throw new Error(/429/.test(lastErr?.message) ? "Pollinations yoğun, biraz sonra dene" : "Pollinations görseli alınamadı: " + (lastErr?.message || ""));
   }
@@ -369,9 +373,15 @@ Bağlam:\n${context}`;
     await gh("/git/refs/heads/renders", { method: "PATCH", body: JSON.stringify({ sha: c.sha, force: true }) });
     return c.sha;
   }
+  const pagesVideo = (id) => new URL(`videos/${id}.mp4`, location.href.split("#")[0]).href;
+  async function pagesHas(id) { try { const r = await fetch(pagesVideo(id), { method: "HEAD", cache: "no-store" }); return r.ok; } catch { return false; } }
   async function renderStatus(id, sha) {
     const rel = await gh(`/releases/tags/render-${id}`, { allow404: true });
-    if (rel && rel.assets?.length) { const a = rel.assets.find(x => /\.mp4$/i.test(x.name)) || rel.assets[0]; return { state: "done", url: a.browser_download_url, size: a.size }; }
+    if (rel && rel.assets?.length) {
+      const a4 = rel.assets.find(x => /4K/i.test(x.name)) || rel.assets[0];
+      if (await pagesHas(id)) return { state: "done", url: pagesVideo(id), url4k: a4.browser_download_url, size: a4.size };
+      return { state: "publishing", url4k: a4.browser_download_url, size: a4.size };
+    }
     const bad = await gh(`/releases/tags/render-${id}-hata`, { allow404: true }); if (bad) return { state: "failed" };
     const runs = await gh(`/actions/runs?branch=renders&per_page=20`, { allow404: true }).catch(() => null);
     const run = runs?.workflow_runs?.find(r => r.head_sha === sha);
@@ -385,5 +395,5 @@ Bağlam:\n${context}`;
 Kurallar: 1) İlk satır merak uyandıran tek cümle (emoji en fazla 1). 2) 2-3 kısa cümlede konunun özü; uydurma bilgi, hadis numarası veya rivayet ekleme, yalnız verilen özete dayan. 3) "📖 Kaynak:" satırında yalnız verilen ayet referansları. 4) Son satırda izleyiciye düşündüren kısa bir soru. Etiket (#) yazma. Toplam 450 karakteri geçme. Yalnız açıklama metnini döndür.`;
     const r = await llm({ system: SYSTEM, prompt }); return r.text.trim();
   }
-  return { caption, ghRepo, ghReady, ghCheck, submitRender, renderStatus, imgProvider, voice, ttsReady, geminiTTSModels, scanModels, scenePrompt, imageReady, geminiImageModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
+  return { pagesVideo, pagesHas, caption, ghRepo, ghReady, ghCheck, submitRender, renderStatus, imgProvider, voice, ttsReady, geminiTTSModels, scanModels, scenePrompt, imageReady, geminiImageModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
 })();

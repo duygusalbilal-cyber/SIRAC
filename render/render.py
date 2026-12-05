@@ -33,6 +33,8 @@ def run(cmd):
     subprocess.run(cmd, check=True)
 
 def tfile(text, name):
+    _tf.append(name) if "_tf" in globals() else None
+    text = text.replace("\n", " ").replace("\r", " ").strip() or " "
     p = os.path.join(tmp, name)
     with open(p, "w", encoding="utf-8") as f:
         f.write(text)
@@ -41,8 +43,23 @@ def tfile(text, name):
 def esc_path(p):
     return p.replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
 
+COLOR = ["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
 ENC = ["-c:v", "libx264", "-preset", os.environ.get("X264_PRESET", "veryfast"), "-crf", "19",
-       "-pix_fmt", "yuv420p", "-r", str(FPS), "-profile:v", "high", "-level", "5.2"]
+       "-pix_fmt", "yuv420p", "-r", str(FPS), "-profile:v", "high", "-level", "5.1", *COLOR]
+TAIL = "scale=out_range=tv:out_color_matrix=bt709,format=yuv420p"
+
+def lines_filter(lines, fontfile, size, color, y0, lh, extra="", box=False, enable=None, alpha=None):
+    """Her satırı ayrı drawtext ile ortalar (satır sonu karakteri kullanılmaz)."""
+    out = []
+    for k, ln in enumerate(lines):
+        f = f"drawtext=fontfile='{esc_path(fontfile)}':textfile='{esc_path(tfile(ln, f't{len(_tf)}.txt'))}':fontsize={size}:fontcolor={color}:x=(w-text_w)/2:y={y0}+{k*lh}"
+        if box: f += f":box=1:boxcolor=black@0.55:boxborderw={int(12*U)}"
+        if extra: f += ":" + extra
+        if alpha: f += f":alpha='{alpha}'"
+        if enable: f += f":enable='{enable}'"
+        out.append(f)
+    return out
+_tf = []
 
 CAM = {  # Z: yakınlaştırma (t/D ile), x/y: kırpma konumu
     "push":  ("1+0.15*t/{D}",  "(iw-ow)/2", "(ih-oh)/2"),
@@ -72,23 +89,26 @@ for i, s in enumerate(J["scenes"]):
     # Açılış başlığı
     if i == 0:
         parts = J.get("title", "").split(" – ")
-        tl = "\n".join(textwrap.wrap(parts[0], 16 if PORTRAIT else 26)) or " "
         a = "if(lt(t,1),t,if(gt(t,3.4),max(0,(4.2-t)/0.8),1))"
         vf.append(f"drawtext=fontfile='{esc_path(SANS)}':text='S İ R Â C   B E L G E S E L':fontsize={int(22*U)}:fontcolor=0xE6B85C:x=(w-text_w)/2:y=h*0.27:alpha='{a}':enable='lt(t,4.2)'")
-        vf.append(f"drawtext=fontfile='{esc_path(SERIF)}':textfile='{esc_path(tfile(tl, 'title.txt'))}':fontsize={int((54 if PORTRAIT else 64)*U)}:fontcolor=0xFFE9B8:line_spacing={int(12*U)}:text_align=C:x=(w-text_w)/2:y=h*0.33:shadowcolor=black@0.6:shadowx={int(2*U)}:shadowy={int(2*U)}:alpha='{a}':enable='lt(t,4.2)'")
+        tl = textwrap.wrap(parts[0], 16 if PORTRAIT else 26) or [" "]
+        ts = int((54 if PORTRAIT else 64) * U)
+        vf += lines_filter(tl, SERIF, ts, "0xFFE9B8", "h*0.33", int(ts * 1.25), extra=f"shadowcolor=black@0.6:shadowx={int(2*U)}:shadowy={int(2*U)}", enable="lt(t,4.2)", alpha=a)
         if len(parts) > 1:
-            st = "\n".join(textwrap.wrap(parts[1], 30 if PORTRAIT else 50))
-            vf.append(f"drawtext=fontfile='{esc_path(ITAL)}':textfile='{esc_path(tfile(st, 'sub.txt'))}':fontsize={int(30*U)}:fontcolor=0xF1E6CF:x=(w-text_w)/2:y=h*0.49:alpha='{a}':enable='lt(t,4.2)'")
+            st = textwrap.wrap(parts[1], 30 if PORTRAIT else 50)
+            y0 = f"h*0.33+{int(ts*1.25*len(tl) + 30*U)}"
+            vf += lines_filter(st, ITAL, int(30*U), "0xF1E6CF", y0, int(40*U), enable="lt(t,4.2)", alpha=a)
     # Altyazılar
     if J.get("subs", True):
         for k, c in enumerate(s.get("cues", [])):
-            txt = "\n".join(textwrap.wrap(c["t"], wrap_w)) or " "
-            fp = tfile(txt, f"c{i}_{k}.txt")
-            yb = f"h-{int((300 if PORTRAIT else 90)*U)}-text_h"
-            vf.append(f"drawtext=fontfile='{esc_path(SANS)}':textfile='{esc_path(fp)}':fontsize={int((38 if PORTRAIT else 34)*U)}:fontcolor=0xFFF8E6:line_spacing={int(10*U)}:text_align=C:box=1:boxcolor=black@0.55:boxborderw={int(14*U)}:x=(w-text_w)/2:y={yb}:enable='between(t,{c['a']:.3f},{c['b']:.3f})'")
+            ls = textwrap.wrap(c["t"], wrap_w) or [" "]
+            fs = int((38 if PORTRAIT else 34) * U); lh = int(fs * 1.45)
+            y0 = f"h-{int((300 if PORTRAIT else 90)*U)}-{lh*len(ls)}"
+            vf += lines_filter(ls, SANS, fs, "0xFFF8E6", y0, lh, box=True, enable=f"between(t,{c['a']:.3f},{c['b']:.3f})")
     # Filigran
     vf.append(f"drawtext=fontfile='{esc_path(SERIF)}':text='SİRÂC':fontsize={int(22*U)}:fontcolor=0xE6B85C@0.75:x=w-text_w-{int(26*U)}:y={int(30*U)}")
     vf.append(f"fade=t=in:st=0:d=0.6,fade=t=out:st={D-0.6:.3f}:d=0.6")
+    vf.append(TAIL)
     o = os.path.join(tmp, f"clip{i}.mp4")
     run(["ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-framerate", str(FPS), "-t", f"{D:.3f}", "-i", img,
          "-vf", ",".join(vf), "-t", f"{D:.3f}", *ENC, "-an", o])
@@ -100,7 +120,7 @@ s_icon = int(170 * U)
 fc = (f"[0:v]format=yuv420p[bg];[1:v]scale={s_icon}:{s_icon}[ic];[bg][ic]overlay=(W-w)/2:H*0.42-h-{int(20*U)},"
       f"drawtext=fontfile='{esc_path(SERIF)}':text='SİRÂC':fontsize={int(84*U)}:fontcolor=0xF3CF7F:x=(w-text_w)/2:y=h*0.42+{int(10*U)},"
       f"drawtext=fontfile='{esc_path(ITAL)}':text='Bilginin ışığı, hakikatin sesi.':fontsize={int(30*U)}:fontcolor=0xF1D79A:x=(w-text_w)/2:y=h*0.42+{int(110*U)},"
-      f"fade=t=in:st=0:d=1.0,vignette=angle=PI/5[v]")
+      f"fade=t=in:st=0:d=1.0,vignette=angle=PI/5,{TAIL}[v]")
 o = os.path.join(tmp, "end.mp4")
 icon_in = ["-loop", "1", "-t", f"{E:.3f}", "-i", ICON] if os.path.exists(ICON) else ["-f", "lavfi", "-i", f"color=c=0x05070d:s=8x8:d={E:.3f}"]
 run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=0x05070d:s={W}x{H}:d={E:.3f}:r={FPS}", *icon_in,
@@ -117,4 +137,9 @@ if os.path.exists(audio):
          "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", out])
 else:
     run(["ffmpeg", "-y", "-loglevel", "error", "-i", silent, "-c", "copy", "-movflags", "+faststart", out])
-print("OK", out, os.path.getsize(out) // 1048576, "MB")
+# iPhone/Instagram için 1080p oynatma sürümü
+small = os.environ.get("SMALL_OUT") or out.replace("4K", "1080").replace(".mp4", "-1080.mp4") if "4K" not in out else out.replace("4K", "1080")
+sw, sh = (1080, 1920) if PORTRAIT else (1920, 1080)
+run(["ffmpeg", "-y", "-loglevel", "error", "-i", out, "-vf", f"scale={sw}:{sh}:flags=lanczos,{TAIL}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+     "-profile:v", "high", "-level", "4.1", "-pix_fmt", "yuv420p", *COLOR, "-c:a", "copy", "-movflags", "+faststart", small])
+print("OK", out, os.path.getsize(out) // 1048576, "MB ·", small, os.path.getsize(small) // 1048576, "MB")
