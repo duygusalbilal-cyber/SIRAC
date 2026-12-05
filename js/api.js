@@ -380,5 +380,10 @@ Bağlam:\n${context}`;
     return { state: run.status === "in_progress" ? "running" : "queued", url: run.html_url };
   }
 
-  return { ghRepo, ghReady, ghCheck, submitRender, renderStatus, imgProvider, voice, ttsReady, geminiTTSModels, scanModels, scenePrompt, imageReady, geminiImageModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
+  async function caption(title, summary, refs) {
+    const prompt = `Bir Instagram Reels videosu için Türkçe açıklama yaz. Konu: "${title}". Özet: ${summary}\nKaynak ayetler: ${refs.join(", ") || "-"}.
+Kurallar: 1) İlk satır merak uyandıran tek cümle (emoji en fazla 1). 2) 2-3 kısa cümlede konunun özü; uydurma bilgi, hadis numarası veya rivayet ekleme, yalnız verilen özete dayan. 3) "📖 Kaynak:" satırında yalnız verilen ayet referansları. 4) Son satırda izleyiciye düşündüren kısa bir soru. Etiket (#) yazma. Toplam 450 karakteri geçme. Yalnız açıklama metnini döndür.`;
+    const r = await llm({ system: SYSTEM, prompt }); return r.text.trim();
+  }
+  return { caption, ghRepo, ghReady, ghCheck, submitRender, renderStatus, imgProvider, voice, ttsReady, geminiTTSModels, scanModels, scenePrompt, imageReady, geminiImageModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
 })();

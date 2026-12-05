@@ -555,7 +555,7 @@
       <div class="pctl"><div class="pbar" id="bar"><div class="tr"><div class="fill" id="fill"></div><div class="knob" id="knob"></div></div></div>
       <div class="prow"><button class="pb" id="pp">${ICON.play}</button><button class="pb" id="mu">${ICON.vol}</button><span class="t" id="tm">0:00 / ${fmtT(rec.duration)}</span><span class="sp"></span><button class="pb" id="cc" title="Altyazı">${ICON.cc}</button><button class="pb" id="st" title="Ayarlar">${ICON.gear}</button><button class="pb" id="fs" title="Tam ekran">${ICON.full}</button></div></div></div>
       <div class="vmeta"><h1>${esc(rec.title)}</h1><div style="font-size:12.5px;color:var(--muted);margin-top:4px">${new Date(rec.createdAt).toLocaleDateString("tr-TR")} · ${rec.w}×${rec.h} · ${ext.toUpperCase()} · Ses: ${esc(rec.voice)} · ${statusLabel(rec.status)}</div>
-        <div class="acts"><button class="btn btn-ghost btn-sm" id="fav">${Store.isFav(rec.id) ? ICON.heartF : ICON.heart} Favori</button><button class="btn btn-ghost btn-sm" id="shr">${ICON.share} Paylaş</button><a class="btn btn-ghost btn-sm" href="${url}" ${rec.blob ? "" : 'target="_blank" rel="noopener"'} download="SIRAC-${rec.title.replace(/[^\wğüşıöçĞÜŞİÖÇ -]/g, "").slice(0, 40).trim().replace(/\s+/g, "-")}.${ext}">${ICON.dl} İndir</a><button class="btn btn-ghost btn-sm" id="srcB">${ICON.book} Kaynaklar</button><button class="btn btn-ghost btn-sm" id="plB">${ICON.list} Listeye ekle</button><button class="btn btn-ghost btn-sm" id="rep">${ICON.flag} Bildir</button></div>
+        <div class="acts"><button class="btn btn-ghost btn-sm" id="fav">${Store.isFav(rec.id) ? ICON.heartF : ICON.heart} Favori</button><button class="btn btn-ghost btn-sm" id="shr">${ICON.share} Paylaş</button><button class="btn btn-gold btn-sm" id="igB">📸 Instagram için hazırla</button><button class="btn btn-ghost btn-sm" id="phB">${ICON.dl} Fotoğraflar'a kaydet</button><a class="btn btn-ghost btn-sm" href="${url}" ${rec.blob ? "" : 'target="_blank" rel="noopener"'} download="SIRAC-${rec.title.replace(/[^\wğüşıöçĞÜŞİÖÇ -]/g, "").slice(0, 40).trim().replace(/\s+/g, "-")}.${ext}">${ICON.dl} İndir</a><button class="btn btn-ghost btn-sm" id="srcB">${ICON.book} Kaynaklar</button><button class="btn btn-ghost btn-sm" id="plB">${ICON.list} Listeye ekle</button><button class="btn btn-ghost btn-sm" id="rep">${ICON.flag} Bildir</button></div>
         <div class="box" style="margin:0"><h3>Özet</h3><p style="margin:0;font-size:14px;color:#e2ddd0">${esc(topic ? topic.t.summary : (rec.script || []).map(s => s.text).join(" ").slice(0, 600))}</p></div></div>
       ${rel.length ? `<section class="sec"><div class="sec-h"><h2>İlgili <em>videolar</em></h2></div><div class="rail">${rel.map(videoCard).join("")}</div></section>` : ""}
       ${relTopics.length ? `<section class="sec"><div class="sec-h"><h2>Devam <em>konuları</em></h2></div><div class="rail">${relTopics.map(t => topicCard(t, topic.c)).join("")}</div></section>` : ""}`;
@@ -576,6 +576,58 @@
     $("#shr").onclick = async () => { if (!rec.blob) { try { if (navigator.share) await navigator.share({ title: rec.title, text: rec.title + " — SİRÂC 4K", url: rec.url }); else { await navigator.clipboard.writeText(rec.url); toast("Bağlantı kopyalandı"); } } catch { } return; } const f = new File([rec.blob], `SIRAC.${ext}`, { type: rec.mime }); try { if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f], title: rec.title, text: rec.title + " — SİRÂC" }); else { toast("Bu cihaz dosya paylaşımını desteklemiyor; İndir'i kullan."); } } catch { } };
     $("#srcB").onclick = () => modal(`<h2>Kaynaklar</h2><ul class="src-list">${(rec.sources || []).map(s => `<li>${esc(srcName(s))}</li>`).join("")}${(rec.ayat || []).map(a => `<li>${esc(API.refLabel(a))}</li>`).join("")}</ul><h2 style="margin-top:16px">Senaryo</h2>${(rec.script || []).map((s, i) => `<p style="font-size:13.5px"><b style="color:var(--gold)">Sahne ${i + 1}</b> · ${esc(Scenes.SCENE_NAMES[s.scene] || s.scene)}<br>${esc(s.text)}</p>`).join("")}<p style="font-size:12px;color:var(--dim)">Görseller temsilidir; tarihî gerçeklikle hayalî sahneler ayrıdır. Peygamberler ve Allah tasvir edilmez.</p><button class="btn btn-ghost" data-close>Kapat</button>`);
     $("#plB").onclick = () => playlistModal(rec.id);
+    /* ---- Fotoğraflar'a kaydet (iOS: paylaşım menüsü → "Videoyu Kaydet") ---- */
+    let fileCache = null;
+    const getFile = async (onP) => {
+      if (fileCache) return fileCache;
+      let blob = rec.blob;
+      if (!blob) { const r = await fetch(rec.url); if (!r.ok) throw new Error("HTTP " + r.status); const len = +r.headers.get("content-length") || rec.size || 0; const rd = r.body.getReader(); const parts = []; let got = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; onP && onP(len ? Math.round(got / len * 100) + "%" : (got / 1048576).toFixed(0) + " MB"); } blob = new Blob(parts, { type: "video/mp4" }); }
+      const safe = rec.title.replace(/[^\wğüşıöçĞÜŞİÖÇ -]/g, "").slice(0, 40).trim().replace(/\s+/g, "-") || "SIRAC";
+      fileCache = new File([blob], `SIRAC-${safe}.${(rec.mime || "").includes("webm") ? "webm" : "mp4"}`, { type: blob.type || rec.mime || "video/mp4" }); return fileCache;
+    };
+    const shareFile = async (f) => { if (navigator.canShare?.({ files: [f] })) { await navigator.share({ files: [f] }); return true; } const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); toast("Bu cihaz doğrudan Fotoğraflar'a kaydetmeyi desteklemiyor; dosya indirildi."); return false; };
+    const photosFlow = async () => {
+      if (rec.blob) { try { toast("Açılan menüde \"Videoyu Kaydet\"e dokun", 5000); await shareFile(await getFile()); } catch (e) { if (e.name !== "AbortError") toast("Kaydedilemedi: " + e.message); } return; }
+      // 4K bulut videosu: önce indir, sonra yeni bir dokunuşla kaydet (iOS bunu şart koşuyor)
+      modal(`<h2>Fotoğraflar'a kaydet</h2><p style="color:var(--muted);font-size:14px" id="dlSt">4K video telefona indiriliyor…</p><button class="btn btn-gold" id="dlGo" disabled style="width:100%">Hazırlanıyor…</button><p style="font-size:12.5px;color:var(--dim);margin-top:10px">Açılan menüde <b>"Videoyu Kaydet"</b>e dokun. Video Fotoğraflar'a kaydedilir.</p>`, async (m, close) => {
+        try { await getFile(p => { const e = $("#dlSt", m); if (e) e.textContent = "İndiriliyor… " + p; }); $("#dlSt", m).textContent = "✓ İndirildi. Şimdi kaydet:"; const b = $("#dlGo", m); b.disabled = false; b.textContent = "📥 Fotoğraflar'a kaydet"; b.onclick = async () => { try { await shareFile(fileCache); close(); } catch (e) { if (e.name !== "AbortError") toast(e.message); } }; }
+        catch (e) { $("#dlSt", m).innerHTML = `İndirme başarısız (${esc(e.message)}). <a href="${esc(rec.url)}" target="_blank" rel="noopener">Videoyu yeni sekmede aç</a>, sonra paylaş simgesinden <b>Videoyu Kaydet</b>.`; }
+      });
+    };
+    $("#phB").onclick = photosFlow;
+
+    /* ---- Instagram için hazırla ---- */
+    $("#igB").onclick = () => {
+      const tp = rec.topicId ? topicById(rec.topicId) : null;
+      const summary = tp ? tp.t.summary : (rec.script || []).map(s => s.text).join(" ");
+      const refs = ((rec.ayat && rec.ayat.length) ? rec.ayat : (tp?.t.ayat || [])).slice(0, 4).map(a => API.refLabel(a));
+      const first = (summary.match(/[^.!?]+[.!?]+/g) || [summary]).slice(0, 2).map(x => x.trim()).join(" ");
+      const tag = (s) => "#" + s.toLocaleLowerCase("tr").normalize("NFC").replace(/[^a-zçğıöşüâîû0-9]/g, "");
+      const topicTags = (tp ? [tp.t.title.replace(/^Hz\.\s*/, ""), tp.c.name.split(" ")[0]] : []).map(x => x.split(/\s+/).slice(0, 2).join("")).filter(Boolean).map(tag);
+      const tags = [...new Set(["#sirac", "#islam", "#kuran", "#kuranıkerim", "#kıssa", "#islamitarih", "#dinibilgiler", ...topicTags, "#reels", "#keşfet"])].slice(0, 14).join(" ");
+      const aiNote = `🤖 Görseller${rec.voice && /yapay|Gemini|ElevenLabs/.test(rec.voice) ? " ve anlatım" : ""} yapay zekâ ile oluşturulmuştur; temsilîdir.`;
+      const base = () => `✨ ${rec.title}\n\n${first}\n\n${refs.length ? "📖 Kaynak: " + refs.join(" · ") + " (Diyanet meali)\n\n" : ""}${aiNote}\n\n🔔 Daha fazlası için takip et.\n.\n${tags}`;
+      let cap = base();
+      modal(`<h2>📸 Instagram için hazırla</h2>
+        <div class="field"><label>Açıklama (düzenleyebilirsin)</label><textarea id="capT" rows="12" style="font-size:14px;line-height:1.5">${esc(cap)}</textarea><div id="capN" style="font-size:12px;color:var(--dim);margin-top:4px"></div></div>
+        ${API.aiReady() ? `<button class="btn btn-line btn-sm" id="capAI" style="margin-bottom:10px">${ICON.spark} SİRÂC AI ile daha etkileyici yaz</button>` : ""}
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <button class="btn btn-gold" id="capGo">1️⃣ Açıklamayı kopyala ve videoyu paylaş</button>
+          <button class="btn btn-ghost" id="capCopy">Yalnız açıklamayı kopyala</button>
+        </div>
+        <ol style="font-size:13px;color:var(--muted);padding-left:18px;margin:12px 0 0;line-height:1.6"><li>Açılan menüde <b>Instagram</b>'ı seç (ya da <b>Videoyu Kaydet</b> deyip Instagram'dan Reels olarak yükle)</li><li><b>Reels</b>'i seç</li><li>Açıklama alanına uzun basıp <b>Yapıştır</b></li><li>Mümkünse gönderi ayarlarında yapay zekâ etiketini aç</li></ol>
+        ${tp && Store.status(tp.t.id) !== "onayli" ? `<div class="notice" style="margin:12px 0 0">Bu konunun metni henüz uzman onaylı değil. Yayınlamadan önce videodaki bilgileri kontrol et.</div>` : ""}`, (m) => {
+        const ta = $("#capT", m); const cnt = () => { $("#capN", m).textContent = `${ta.value.length} / 2200 karakter`; }; ta.oninput = cnt; cnt();
+        const copy = async () => { try { await navigator.clipboard.writeText(ta.value); return true; } catch { ta.select(); try { document.execCommand("copy"); return true; } catch { return false; } } };
+        $("#capCopy", m).onclick = async () => { toast((await copy()) ? "✓ Açıklama kopyalandı" : "Kopyalanamadı; metni elle seç"); };
+        $("#capGo", m).onclick = async () => {
+          const p = copy(); // aynı dokunuşta başlat
+          if (!fileCache && !rec.blob) { await p; toast("✓ Açıklama kopyalandı. 4K video önce indirilecek."); photosFlow(); return; }
+          try { const f = await getFile(); await p; toast("✓ Açıklama kopyalandı · menüden Instagram'ı seç", 5000); await shareFile(f); } catch (e) { if (e.name !== "AbortError") toast(e.message); }
+        };
+        $("#capAI", m)?.addEventListener("click", async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = "Yazılıyor…"; try { const t = await API.caption(rec.title, summary.slice(0, 1200), refs); ta.value = `${t}\n\n${aiNote}\n.\n${tags}`; cnt(); } catch (er) { toast(er.message); } b.disabled = false; b.innerHTML = `${ICON.spark} Yeniden yaz`; });
+      });
+    };
     $("#rep").onclick = () => reportModal(rec.id, rec.title);
     vid.play().catch(() => { });
   });
