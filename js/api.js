@@ -244,7 +244,7 @@ Bağlam:\n${context}`;
   async function geminiTTS(text, style = "kalin") {
     const s = Store.settings(); const models = await geminiTTSModels();
     if (!models.length) throw new Error("Bu anahtarla seslendirme modeli görünmüyor");
-    const body = { contents: [{ role: "user", parts: [{ text: `${TTS_STYLE[style] || TTS_STYLE.kalin}:\n\n${text}` }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICES[style] || TTS_VOICES.kalin } } } } };
+    const body = { contents: [{ role: "user", parts: [{ text: String(text).trim() }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICES[style] || TTS_VOICES.kalin } } } } };
     let last;
     for (const m of models.slice(0, 4)) {
       for (let attempt = 0; attempt < 3; attempt++) {

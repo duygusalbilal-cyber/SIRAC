@@ -239,6 +239,7 @@
       <div class="prose"><p>${esc(t.summary)}</p></div>
       <div class="pad" style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 4px">
         <button class="btn btn-gold" data-go="#/studyo?konu=${t.id}">${ICON.film} Video oluştur</button>
+        <button class="btn btn-line" data-go="#/studyo?konu=${t.id}&ses=ben">${ICON.mic} Kendi sesimle</button>
         <button class="btn btn-ghost" id="prev">${ICON.play} Canlı önizleme</button>
         <button class="btn btn-ghost" data-act="speak" data-text="${esc(t.summary)}">${ICON.speaker} Dinle</button>
         <button class="btn btn-ghost" id="fav">${fav ? ICON.heartF : ICON.heart}</button>
@@ -362,15 +363,17 @@
         <div class="field" id="freeF" ${pre ? 'style="display:none"' : ""}><label>Serbest konu veya soru</label><input id="free" value="${esc(freeQ)}" placeholder="Örn: Hz. Yunus'un duası bize ne anlatır?"></div>
         <div class="field"><label>Format</label><div class="seg" id="fmt"><button data-v="9:16">9:16 Dikey</button><button data-v="16:9">16:9 Yatay</button></div></div>
         <div class="field"><label>Kalite</label><div class="seg" id="qual"><button data-v="720">720p</button><button data-v="1080">1080p</button><button data-v="4k" disabled title="Tarayıcıda desteklenmiyor" style="opacity:.4">4K</button></div><div style="font-size:11.5px;color:var(--dim);margin-top:5px">4K: tarayıcı içi gerçek zamanlı kayıtta desteklenmiyor; en yüksek 1080p. Sunucu tarafı FFmpeg render ile mümkün (KURULUM.md).</div></div>
-        <div class="field"><label>Anlatıcı sesi</label><div class="seg" id="voice"><button data-v="kalin">Kalın</button><button data-v="sakin">Sakin</button><button data-v="belgesel">Belgesel</button><button data-v="duygusal">Duygusal</button></div>
+        <div class="field"><label>Anlatıcı sesi</label><div class="seg" id="voice"><button data-v="kalin">Kalın</button><button data-v="sakin">Sakin</button><button data-v="belgesel">Belgesel</button><button data-v="duygusal">Duygusal</button><button data-v="ben">🎙 Kendi sesim</button></div>
           <div style="font-size:11.5px;margin-top:5px;color:${API.ttsReady() ? "var(--ok)" : "var(--warn)"}">${API.workerReady() ? "ElevenLabs Worker bağlı — ses videoya gömülür." : API.ttsReady() ? "Gemini yapay zekâ anlatıcısı videoya gömülür (kalın: Algenib, belgesel: Charon, sakin: Iapetus, duygusal: Enceladus). Kendi sesini kaydettiğin sahnelerde senin sesin kullanılır." : "Kendi sesini her sahneye kaydedebilirsin (senaryo editöründe). ElevenLabs bağlanırsa kayıt yapmadığın sahneleri o seslendirir. <a href='#/ayarlar'>Bağla</a>"}</div></div>
         <div class="chips"><button class="chip ${cfg.music ? "on" : ""}" data-tg="music">Müzik</button><button class="chip ${cfg.subs ? "on" : ""}" data-tg="subs">Altyazıyı göm</button>${API.imageReady() ? `<button class="chip on" data-tg="aiImages">Gerçekçi AI görseller</button>` : ""}<button class="chip on" data-tg="deepen">Sesimi kalınlaştır</button><button class="chip" data-tg="monitor">Render sırasında dinle</button></div>
         ${API.imageReady() ? `<div style="font-size:12px;color:var(--dim);margin-top:-4px">Gerçekçi AI görseller: her sahne için ${API.imgProvider() === "pollinations" ? "Pollinations (ücretsiz FLUX; sahne başına ~15 sn)" : "Gemini"} ile fotoğraf kalitesinde görsel üretilir (yüz, peygamber ve ilahi tasvir yasak). Kota yoksa prosedürel sahnelere düşer. <a href="#/ayarlar">Görsel testini yap</a></div>` : ""}
+        <div id="ownNote" class="notice info" style="margin:0;display:none">🎙 <b>Kendi sesinle video:</b> aşağıdaki her sahnede <b>Sesimi kaydet</b>'e dokun, metni oku, bitince tekrar dokun. Kaydetmediğin sahneler sessiz (müzik + altyazı) olur.</div>
         <div id="scriptBox"></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-ghost" id="mkScript">${ICON.list} Senaryoyu hazırla / düzenle</button><button class="btn btn-gold" id="start" ${job && job.status === "running" ? "disabled" : ""}>${ICON.film} Videoyu üret</button></div>
         <div style="font-size:12px;color:var(--dim)">Çıktı: ${mime == null ? "<b style='color:var(--err)'>Bu tarayıcı video kaydını desteklemiyor</b>" : (mime.includes("mp4") ? "MP4 (H.264)" : "WebM — bu tarayıcı MP4 kaydı desteklemiyor; iPhone Safari MP4 verir")} · Render gerçek zamanlıdır: 90 sn'lik video ≈ 90 sn sürer.</div>
       </div>`;
-    const seg = (id, key) => { $$(`#${id} button`, v).forEach(b => { b.classList.toggle("on", b.dataset.v === cfg[key]); b.onclick = () => { if (b.disabled) return; cfg[key] = b.dataset.v; $$(`#${id} button`, v).forEach(x => x.classList.toggle("on", x === b)); Store.saveSettings({ ...Store.settings(), [key === "voice" ? "voiceStyle" : key]: cfg[key] }); }; }); };
+    const seg = (id, key) => { $$(`#${id} button`, v).forEach(b => { b.classList.toggle("on", b.dataset.v === cfg[key]); b.onclick = () => { if (b.disabled) return; cfg[key] = b.dataset.v; $$(`#${id} button`, v).forEach(x => x.classList.toggle("on", x === b)); if (!(key === "voice" && cfg[key] === "ben")) Store.saveSettings({ ...Store.settings(), [key === "voice" ? "voiceStyle" : key]: cfg[key] }); if (key === "voice") onVoiceMode(); }; }); };
+    const onVoiceMode = () => { const ben = cfg.voice === "ben"; v.classList.toggle("own-voice", ben); const n = $("#ownNote"); if (n) n.style.display = ben ? "" : "none"; if (ben && !edited) $("#mkScript")?.click(); if (ben) setTimeout(() => $("#scriptBox")?.scrollIntoView({ behavior: "smooth", block: "start" }), 400); };
     seg("fmt", "format"); seg("qual", "quality"); seg("voice", "voice");
     $$("[data-tg]", v).forEach(b => b.onclick = () => { const k = b.dataset.tg; cfg[k] = !cfg[k]; b.classList.toggle("on", cfg[k]); });
     $("#tsel", v).onchange = (e) => { $("#freeF").style.display = e.target.value ? "none" : ""; edited = null; $("#scriptBox").innerHTML = ""; };
@@ -418,7 +421,7 @@
       $("#addS").onclick = () => { edited.scenes.push({ scene: "nur", cam: "push", text: "" }); drawEditor(); };
       let lp; $("#pvS").onclick = async () => { if (lp) { lp.stop(); lp = null; return; } const c = $("#pvC"); const [W, H] = Producer.dims(cfg.format, "720"); c.width = W / 2; c.height = H / 2; $("#pvW").style.display = "block";
         const b = $("#pvS"); b.disabled = true; b.textContent = "Hazırlanıyor…"; const list = edited.scenes.filter(s => s.text.trim());
-        const prep = await Producer.prepare(list, { aspect: cfg.format, style: cfg.voice, onProgress: (p) => { b.textContent = `Hazırlanıyor · görsel ${p.img}/${p.total} · ses ${p.voice}/${p.total}`; } });
+        const prep = await Producer.prepare(list, { aspect: cfg.format, style: cfg.voice, noVoice: cfg.voice === "ben", onProgress: (p) => { b.textContent = `Hazırlanıyor · görsel ${p.img}/${p.total} · ses ${p.voice}/${p.total}`; } });
         b.disabled = false; b.innerHTML = `${ICON.play} Önizle`; if (prep.errs.length) toast(prep.errs[0], 5000);
         lp = Producer.livePreview(c, prep.scenes, edited.title, { onEnd: () => lp = null }); };
       cleanup.push(() => lp && lp.stop());
@@ -428,13 +431,15 @@
       if (!r && !fq) return toast("Bir konu seç veya yaz");
       if (!r && !API.aiReady() && !edited) return toast("Serbest konu için SİRÂC AI bağlantısı gerekir");
       if (Producer.pickMime() == null) return toast("Bu tarayıcı video kaydını desteklemiyor");
+      if (cfg.voice === "ben") { if (!edited) return toast("Önce senaryo hazırlansın, sonra sahnelere sesini kaydet"); if (!edited.scenes.some(s => s.userAudio)) return toast("Henüz hiçbir sahneye sesini kaydetmedin"); }
       const ac = new (window.AudioContext || window.webkitAudioContext)(); ac.resume?.();
       try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch { }
       const preset = edited ? { title: edited.title, scenes: edited.scenes.filter(s => s.text.trim()), ayat: r?.t.ayat || [] } : (r?.t.video && HANDCRAFTED[r.t.video] ? HANDCRAFTED[r.t.video] : null);
-      Producer.start({ ...cfg, ac, title: r ? r.t.title : fq, topic: r?.t || null, query: r ? null : fq, scenesPreset: preset, sources: r ? r.t.sources : ["kuran"] }).catch(() => { });
+      Producer.start({ ...cfg, aiVoice: cfg.voice !== "ben", voice: cfg.voice === "ben" ? (Store.settings().voiceStyle || "kalin") : cfg.voice, ac, title: r ? r.t.title : fq, topic: r?.t || null, query: r ? null : fq, scenesPreset: preset, sources: r ? r.t.sources : ["kuran"] }).catch(() => { });
       location.hash = "#/uretim";
     };
-    if (pre || freeQ) setTimeout(() => $("#mkScript")?.click(), 30);
+    if (q.get("ses") === "ben") { cfg.voice = "ben"; $$("#voice button", v).forEach(x => x.classList.toggle("on", x.dataset.v === "ben")); $("#ownNote").style.display = ""; v.classList.add("own-voice"); }
+    if (pre || freeQ) setTimeout(async () => { await $("#mkScript")?.onclick?.(); if (cfg.voice === "ben") $("#scriptBox")?.scrollIntoView({ behavior: "smooth", block: "start" }); }, 30);
   });
 
   /* ================= ÜRETİM İLERLEME ================= */

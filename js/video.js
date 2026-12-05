@@ -95,7 +95,7 @@ const Producer = (() => {
   /* ---------- Sahne varlıkları: bir kez üret, cihazda sakla, her yerde kullan ---------- */
   const Assets = {
     imgKey: (s, aspect) => `img:${Scenes.hash((s.visual || "") + "|" + s.scene + "|" + s.text)}:${aspect}`,
-    voKey: (s, style) => `vo:${Scenes.hash(s.text)}:${style}:${Store.settings().ttsModel || "x"}`,
+    voKey: (s, style) => `vo2:${Scenes.hash(s.text)}:${style}:${Store.settings().ttsModel || "x"}`,
     async image(s, aspect) {
       const k = this.imgKey(s, aspect); const c = await Store.getCover(k).catch(() => null);
       let blob = c?.blob;
@@ -111,12 +111,12 @@ const Producer = (() => {
     async duration(blob) { try { const a = new Audio(); a.preload = "metadata"; a.src = URL.createObjectURL(blob); const d = await new Promise(r => { a.onloadedmetadata = () => r(isFinite(a.duration) ? a.duration : 0); a.onerror = () => r(0); setTimeout(() => r(0), 4000); }); if (d) return d; } catch { } try { const ac = new (window.AudioContext || window.webkitAudioContext)(); const b = await ac.decodeAudioData(await blob.arrayBuffer()); ac.close?.(); return b.duration; } catch { return 0; } }
   };
   /* Önizleme için sahneleri hazırla: gerçekçi görsel + anlatıcı sesi (paralel) */
-  async function prepare(scenes, { aspect = "16:9", style, onProgress } = {}) {
+  async function prepare(scenes, { aspect = "16:9", style, onProgress, noVoice = false } = {}) {
     style = style || Store.settings().voiceStyle || "kalin";
     const out = scenes.map(s => ({ ...s })); let ni = 0, nv = 0, errs = [];
     const tot = out.length; const rep = () => onProgress && onProgress({ img: ni, voice: nv, total: tot, errs });
     const imgs = (async () => { if (!API.imageReady()) return; for (const s of out) { if (s.img) { ni++; continue; } try { s.img = await Assets.image(s, aspect); } catch (e) { errs.push("Görsel: " + e.message); if (/kota|faturalandırma|görünmüyor|alınamadı/.test(e.message)) break; } ni++; rep(); } })();
-    const vos = (async () => { if (!API.ttsReady()) return; for (const s of out) { if (s.userAudio) { nv++; continue; } try { s.userAudio = await Assets.voice(s, style); s.userDur = await Assets.duration(s.userAudio); s.aiVoice = true; } catch (e) { errs.push("Ses: " + e.message); if (/kota|görünmüyor/.test(e.message)) break; } nv++; rep(); } })();
+    const vos = (async () => { if (!API.ttsReady() || noVoice) return; for (const s of out) { if (s.userAudio) { nv++; continue; } try { s.userAudio = await Assets.voice(s, style); s.userDur = await Assets.duration(s.userAudio); s.aiVoice = true; } catch (e) { errs.push("Ses: " + e.message); if (/kota|görünmüyor/.test(e.message)) break; } nv++; rep(); } })();
     rep(); await Promise.all([imgs, vos]); return { scenes: out, errs };
   }
 
