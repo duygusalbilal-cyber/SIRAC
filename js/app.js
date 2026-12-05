@@ -367,7 +367,7 @@
           <div style="font-size:11.5px;margin-top:5px;color:${API.ttsReady() ? "var(--ok)" : "var(--warn)"}">${API.workerReady() ? "ElevenLabs Worker bağlı — ses videoya gömülür." : API.ttsReady() ? "Gemini yapay zekâ anlatıcısı videoya gömülür (kalın: Algenib, belgesel: Charon, sakin: Iapetus, duygusal: Enceladus). Kendi sesini kaydettiğin sahnelerde senin sesin kullanılır." : "Kendi sesini her sahneye kaydedebilirsin (senaryo editöründe). ElevenLabs bağlanırsa kayıt yapmadığın sahneleri o seslendirir. <a href='#/ayarlar'>Bağla</a>"}</div></div>
         <div class="chips"><button class="chip ${cfg.music ? "on" : ""}" data-tg="music">Müzik</button><button class="chip ${cfg.subs ? "on" : ""}" data-tg="subs">Altyazıyı göm</button>${API.imageReady() ? `<button class="chip on" data-tg="aiImages">Gerçekçi AI görseller</button>` : ""}<button class="chip on" data-tg="deepen">Sesimi kalınlaştır</button><button class="chip" data-tg="monitor">Render sırasında dinle</button></div>
         ${API.imageReady() ? `<div style="font-size:12px;color:var(--dim);margin-top:-4px">Gerçekçi AI görseller: her sahne için ${API.imgProvider() === "pollinations" ? "Pollinations (ücretsiz FLUX; sahne başına ~15 sn)" : "Gemini"} ile fotoğraf kalitesinde görsel üretilir (yüz, peygamber ve ilahi tasvir yasak). Kota yoksa prosedürel sahnelere düşer. <a href="#/ayarlar">Görsel testini yap</a></div>` : ""}
-        <div id="ownNote" class="notice info" style="margin:0;display:none">🎙 <b>Kendi sesinle video:</b> aşağıdaki her sahnede <b>Sesimi kaydet</b>'e dokun, metni oku, bitince tekrar dokun. Kaydetmediğin sahneler sessiz (müzik + altyazı) olur.</div>
+        <div id="ownNote" class="notice info" style="margin:0;display:none">🎙 <b>Kendi sesinle video:</b> aşağıda <b>"Tüm metni tek seferde kaydet"</b>e dokun, ekrandaki metni baştan sona oku, <b>Bitir</b>'e bas. Ses sahnelere otomatik bölünür.</div>
         <div id="scriptBox"></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-ghost" id="mkScript">${ICON.list} Senaryoyu hazırla / düzenle</button><button class="btn btn-gold" id="start" ${job && job.status === "running" ? "disabled" : ""}>${ICON.film} Videoyu üret</button></div>
         <div style="font-size:12px;color:var(--dim)">Çıktı: ${mime == null ? "<b style='color:var(--err)'>Bu tarayıcı video kaydını desteklemiyor</b>" : (mime.includes("mp4") ? "MP4 (H.264)" : "WebM — bu tarayıcı MP4 kaydı desteklemiyor; iPhone Safari MP4 verir")} · Render gerçek zamanlıdır: 90 sn'lik video ≈ 90 sn sürer.</div>
@@ -390,15 +390,79 @@
         edited = sc; drawEditor();
       } catch (e) { box.innerHTML = `<div class="notice">Senaryo hazırlanamadı: ${esc(e.message)}</div>`; }
     };
+    /* ---- Tek seferde kayıt: teleprompter + otomatik sahne bölme ---- */
+    async function recordAll() {
+      if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast("Bu tarayıcı mikrofon kaydını desteklemiyor; 'Hazır kaydı yükle'yi kullan");
+      let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch { return toast("Mikrofon izni verilmedi"); }
+      const list = edited.scenes.filter(s => s.text.trim());
+      const ov = document.createElement("div");
+      ov.style.cssText = "position:fixed;inset:0;z-index:1500;background:#05070d;display:flex;flex-direction:column;padding:calc(14px + env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom))";
+      ov.innerHTML = `<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><span class="rec-dot" style="width:12px;height:12px;border-radius:50%;background:#ff4d4d;animation:recp 1s infinite"></span><b id="rt">00:00</b><span style="flex:1"></span><button class="btn btn-ghost btn-sm" id="rc">Vazgeç</button></div>
+        <div id="tp" style="flex:1;overflow:auto;font-size:24px;line-height:1.6;color:#fff6dc;padding:6px 2px 40vh">${list.map((s, i) => `<p style="margin:0 0 22px"><span style="display:block;font-size:12px;color:var(--gold);letter-spacing:.12em;font-weight:800">SAHNE ${i + 1}</span>${esc(s.text)}</p>`).join("")}</div>
+        <button class="btn btn-gold" id="rd" style="font-size:17px;padding:16px">⏹ Bitir ve sahnelere böl</button>`;
+      document.body.appendChild(ov);
+      const rec = new MediaRecorder(stream); const parts = []; rec.ondataavailable = e => e.data.size && parts.push(e.data);
+      const t0 = Date.now(); const tick = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); $("#rt", ov).textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; }, 250);
+      let cancelled = false;
+      const done = new Promise(r => rec.onstop = r); rec.start(500);
+      $("#rc", ov).onclick = () => { cancelled = true; rec.stop(); };
+      $("#rd", ov).onclick = () => rec.stop();
+      await done; clearInterval(tick); stream.getTracks().forEach(t => t.stop()); ov.remove();
+      if (cancelled) return;
+      await applyFull(new Blob(parts, { type: rec.mimeType || "audio/mp4" }));
+    }
+    async function applyFull(blob) {
+      const list = edited.scenes.filter(s => s.text.trim());
+      toast("Kayıt sahnelere bölünüyor…", 4000);
+      try {
+        const ac2 = new (window.AudioContext || window.webkitAudioContext)();
+        const buf = await new Promise((res, rej) => { blob.arrayBuffer().then(ab => { const p = ac2.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); }, rej); });
+        const sr = buf.sampleRate, data = buf.getChannelData(0), N = data.length;
+        // 20 ms enerji penceresi
+        const win = Math.round(sr * 0.02), E = new Float32Array(Math.ceil(N / win));
+        for (let i = 0; i < E.length; i++) { let s = 0; const a = i * win, b = Math.min(N, a + win); for (let j = a; j < b; j++) s += data[j] * data[j]; E[i] = Math.sqrt(s / Math.max(1, b - a)); }
+        const sorted = [...E].sort((a, b) => a - b); const noise = sorted[Math.floor(sorted.length * 0.1)] || 0; const thr = noise + (sorted[Math.floor(sorted.length * 0.6)] - noise) * 0.25;
+        // başta/sonda sessizliği kırp
+        let st = 0; while (st < E.length && E[st] < thr) st++; let en = E.length - 1; while (en > st && E[en] < thr) en--;
+        st = Math.max(0, st - 8); en = Math.min(E.length - 1, en + 10);
+        const words = list.map(s => s.text.trim().split(/\s+/).length + 2); const W = words.reduce((a, b) => a + b, 0);
+        const cuts = [st]; let acc = 0;
+        for (let k = 0; k < list.length - 1; k++) {
+          acc += words[k]; const guess = Math.round(st + (en - st) * acc / W); const rad = Math.round(1.6 / 0.02);
+          // tahmini sınırın çevresinde en uzun sessizliğin ortasını bul
+          let best = guess, bestScore = -1;
+          for (let i = Math.max(cuts[cuts.length - 1] + 10, guess - rad); i <= Math.min(en - 10, guess + rad); i++) {
+            if (E[i] >= thr) continue; let a = i, b = i; while (a > 0 && E[a - 1] < thr) a--; while (b < E.length - 1 && E[b + 1] < thr) b++;
+            const len = b - a, mid = (a + b) >> 1, score = len - Math.abs(mid - guess) * 0.15; if (score > bestScore) { bestScore = score; best = mid; }
+          }
+          cuts.push(best);
+        }
+        cuts.push(en);
+        const toWav = (f32) => { const n = f32.length, ab = new ArrayBuffer(44 + n * 2), v2 = new DataView(ab); const w = (o, s) => [...s].forEach((c, i) => v2.setUint8(o + i, c.charCodeAt(0)));
+          w(0, "RIFF"); v2.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v2.setUint32(16, 16, true); v2.setUint16(20, 1, true); v2.setUint16(22, 1, true); v2.setUint32(24, sr, true); v2.setUint32(28, sr * 2, true); v2.setUint16(32, 2, true); v2.setUint16(34, 16, true); w(36, "data"); v2.setUint32(40, n * 2, true);
+          for (let i = 0; i < n; i++) { const x = Math.max(-1, Math.min(1, f32[i])); v2.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true); } return new Blob([ab], { type: "audio/wav" }); };
+        list.forEach((s, k) => { const a = cuts[k] * win, b = Math.min(N, cuts[k + 1] * win); const seg = data.slice(a, b); const fade = Math.min(seg.length >> 1, Math.round(sr * 0.015)); for (let i = 0; i < fade; i++) { seg[i] *= i / fade; seg[seg.length - 1 - i] *= i / fade; } s.userAudio = toWav(seg); s.userDur = seg.length / sr; delete s.aiVoice; });
+        ac2.close?.();
+        drawEditor(); toast(`✓ Sesin ${list.length} sahneye bölündü (${(buf.duration).toFixed(0)} sn)`); $("#scriptBox")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      } catch (e) { toast("Kayıt işlenemedi: " + e.message, 5000); }
+    }
     function drawEditor() {
       const box = $("#scriptBox");
-      box.innerHTML = `<div class="notice info" style="margin:0 0 10px">${ICON.mic} <b>Kendi sesinle anlat:</b> her sahnede "Sesimi kaydet"e dokun, metni oku, bitince tekrar dokun. Sahne süresi senin okuma süren kadar olur.</div><div class="field"><label>Başlık</label><input id="stitle" value="${esc(edited.title)}"></div>${edited.scenes.map((s, i) => `<div class="scene-edit" data-i="${i}"><div class="h">Sahne ${i + 1} <select data-k="scene">${API.SCENE_IDS.map(id => `<option value="${id}" ${s.scene === id ? "selected" : ""}>${Scenes.SCENE_NAMES[id]}</option>`).join("")}</select><select data-k="cam">${["push", "pull", "pan", "rise", "slow"].map(c => `<option ${s.cam === c ? "selected" : ""}>${c}</option>`).join("")}</select><button class="btn btn-ghost btn-sm" data-del="${i}" style="margin-left:auto;padding:4px 8px">Sil</button></div><textarea data-k="text">${esc(s.text)}</textarea>
+      const hasAll = edited.scenes.filter(s => s.text.trim()).every(s => s.userAudio);
+      box.innerHTML = `<div class="box" style="margin:0 0 12px;border-color:var(--line)"><h3>${ICON.mic} Kendi sesinle anlat</h3>
+        <p style="margin:0 0 10px;font-size:13.5px;color:var(--muted)">Tüm metni tek seferde baştan sona oku; uygulama kaydı sahnelere kendisi böler. Sahne aralarında kısa bir nefes payı bırakman bölmeyi kusursuz yapar.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-gold" id="recAll">${ICON.mic} ${hasAll ? "Tümünü yeniden kaydet" : "Tüm metni tek seferde kaydet"}</button><label class="btn btn-ghost">${ICON.dl.replace("M12 3v13M7 11l5 5 5-5", "M12 16V3M7 8l5-5 5 5")} Hazır kaydı yükle<input type="file" accept="audio/*" id="upAll" hidden></label>${hasAll ? `<button class="btn btn-ghost" id="clrAll">Kayıtları sil</button>` : ""}</div>
+        ${hasAll ? `<div style="margin-top:8px;font-size:12.5px;color:var(--ok)">✓ Sesin ${edited.scenes.filter(s => s.userAudio).length} sahneye bölündü · toplam ${edited.scenes.reduce((a, s) => a + (s.userDur || 0), 0).toFixed(0)} sn. Tek bir sahneyi düzeltmek istersen altındaki "Yeniden kaydet"i kullan.</div>` : ""}
+        <details style="margin-top:8px;font-size:12.5px;color:var(--dim)"><summary>Sahne sahne kaydetmek istersen</summary>Her sahnenin altında ayrı "Sesimi kaydet" düğmesi de var.</details></div><div class="field"><label>Başlık</label><input id="stitle" value="${esc(edited.title)}"></div>${edited.scenes.map((s, i) => `<div class="scene-edit" data-i="${i}"><div class="h">Sahne ${i + 1} <select data-k="scene">${API.SCENE_IDS.map(id => `<option value="${id}" ${s.scene === id ? "selected" : ""}>${Scenes.SCENE_NAMES[id]}</option>`).join("")}</select><select data-k="cam">${["push", "pull", "pan", "rise", "slow"].map(c => `<option ${s.cam === c ? "selected" : ""}>${c}</option>`).join("")}</select><button class="btn btn-ghost btn-sm" data-del="${i}" style="margin-left:auto;padding:4px 8px">Sil</button></div><textarea data-k="text">${esc(s.text)}</textarea>
         <div class="rec-row"><button class="btn btn-sm ${s.userAudio ? "btn-ghost" : "btn-line"}" data-rec="${i}">${ICON.mic} ${s.userAudio ? "Yeniden kaydet" : "Sesimi kaydet"}</button><label class="btn btn-ghost btn-sm">${ICON.dl.replace("M12 3v13M7 11l5 5 5-5", "M12 16V3M7 8l5-5 5 5")} Dosya<input type="file" accept="audio/*" data-up="${i}" hidden></label>${s.userAudio ? `<button class="btn btn-ghost btn-sm" data-pl="${i}">${ICON.play} ${s.userDur ? s.userDur.toFixed(1) + " sn" : "Dinle"}</button><button class="btn btn-ghost btn-sm" data-rm="${i}">✕</button>` : ""}</div></div>`).join("")}
       <div style="display:flex;gap:8px"><button class="btn btn-ghost btn-sm" id="addS">+ Sahne ekle</button><button class="btn btn-line btn-sm" id="pvS">${ICON.play} Önizle</button></div>
       <div class="preview-stage" id="pvW" style="display:none;margin-top:10px;${cfg.format === "16:9" ? "aspect-ratio:16/9" : "aspect-ratio:9/16;max-width:300px"}"><canvas id="pvC"></canvas></div>`;
       $("#stitle").oninput = (e) => edited.title = e.target.value;
       $$(".scene-edit", box).forEach(el => { const i = +el.dataset.i; $$("[data-k]", el).forEach(f => f.oninput = f.onchange = () => edited.scenes[i][f.dataset.k] = f.value); });
       $$("[data-del]", box).forEach(b => b.onclick = () => { edited.scenes.splice(+b.dataset.del, 1); drawEditor(); });
+      $("#recAll", box)?.addEventListener("click", () => recordAll());
+      $("#upAll", box)?.addEventListener("change", (e) => { const f = e.target.files[0]; if (f) applyFull(f); });
+      $("#clrAll", box)?.addEventListener("click", () => { edited.scenes.forEach(s => { delete s.userAudio; delete s.userDur; }); drawEditor(); });
       const setAudio = async (i, blob) => { const sc = edited.scenes[i]; sc.userAudio = blob; try { const a = new Audio(); a.preload = "metadata"; a.src = URL.createObjectURL(blob); sc.userDur = await new Promise(r => { a.onloadedmetadata = () => r(isFinite(a.duration) ? a.duration : 0); a.onerror = () => r(0); setTimeout(() => r(0), 3000); }); if (!sc.userDur) { const ac2 = new (window.AudioContext || window.webkitAudioContext)(); const b = await ac2.decodeAudioData(await blob.arrayBuffer()); sc.userDur = b.duration; ac2.close?.(); } } catch { } drawEditor(); toast(`Sahne ${i + 1} için sesin eklendi`); };
       $$("[data-rec]", box).forEach(b => b.onclick = async () => {
         const i = +b.dataset.rec;
