@@ -26,8 +26,9 @@ const Store = (() => {
 
   return {
     get, set, upd,
-    settings: () => get("settings", { aiProvider: "none", geminiKey: "", geminiModel: "gemini-2.5-flash", workerUrl: "", elevenVoice: "", voiceStyle: "kalin", format: "9:16", quality: "720", music: true, subs: true }),
+    settings: () => get("settings", { aiProvider: "none", geminiKey: "", geminiModel: "gemini-3.5-flash-lite", workerUrl: "", elevenVoice: "", voiceStyle: "kalin", format: "9:16", quality: "720", music: true, subs: true }),
     saveSettings: (s) => set("settings", s),
+    migrate: () => { const s = get("settings", null); if (s && (!s.geminiModel || /^gemini-(1\.|2\.)/.test(s.geminiModel))) { s.geminiModel = "gemini-3.5-flash-lite"; set("settings", s); } },
     profile: () => get("profile", null),
     // favoriler / geçmiş
     isFav: (id) => get("favs", []).includes(id),

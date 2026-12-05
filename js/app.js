@@ -22,9 +22,11 @@
     full: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>',
     flag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 22V4h13l-2 4 2 4H4"/></svg>',
     speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7"/></svg>',
+    mic: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-3px"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>',
     list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>'
   };
 
+  Store.migrate();
   /* ---------- Kullanıcı eklenen içerikleri birleştir ---------- */
   (Store.get("customTopics", [])).forEach(t => { const c = CATEGORIES.find(c => c.id === t.cat); if (c && !c.topics.find(x => x.id === t.id)) c.topics.push(t); });
   (Store.get("customCats", [])).forEach(c => { if (!CATEGORIES.find(x => x.id === c.id)) CATEGORIES.push({ ...c, topics: c.topics || [] }); });
@@ -278,7 +280,7 @@
   route(/^\/studyo$/, async (v, m, q) => {
     const job = Producer.job; const s = Store.settings();
     const pre = q.get("konu") ? topicById(q.get("konu")) : null; const freeQ = q.get("q") || "";
-    const cfg = { format: s.format || "9:16", quality: s.quality || "720", music: s.music !== false, subs: s.subs !== false, aiImages: false, voice: s.voiceStyle || "kalin" };
+    const cfg = { format: s.format || "9:16", quality: s.quality || "720", music: s.music !== false, subs: s.subs !== false, aiImages: false, deepen: true, voice: s.voiceStyle || "kalin" };
     const mime = Producer.pickMime();
     v.innerHTML = `<div class="page-h"><h1>Video Stüdyosu</h1><p>Konuyu seç; SİRÂC araştırsın, senaryolaştırsın ve 1-2 dakikalık sinematik videoya dönüştürsün.</p></div>
       ${job && job.status === "running" ? `<div class="notice info">Şu an "${esc(job.title)}" üretiliyor. <a href="#/uretim">Üretim ekranına git →</a></div>` : ""}
@@ -288,8 +290,8 @@
         <div class="field"><label>Format</label><div class="seg" id="fmt"><button data-v="9:16">9:16 Dikey</button><button data-v="16:9">16:9 Yatay</button></div></div>
         <div class="field"><label>Kalite</label><div class="seg" id="qual"><button data-v="720">720p</button><button data-v="1080">1080p</button><button data-v="4k" disabled title="Tarayıcıda desteklenmiyor" style="opacity:.4">4K</button></div><div style="font-size:11.5px;color:var(--dim);margin-top:5px">4K: tarayıcı içi gerçek zamanlı kayıtta desteklenmiyor; en yüksek 1080p. Sunucu tarafı FFmpeg render ile mümkün (KURULUM.md).</div></div>
         <div class="field"><label>Anlatıcı sesi</label><div class="seg" id="voice"><button data-v="kalin">Kalın</button><button data-v="sakin">Sakin</button><button data-v="belgesel">Belgesel</button><button data-v="duygusal">Duygusal</button></div>
-          <div style="font-size:11.5px;margin-top:5px;color:${API.workerReady() ? "var(--ok)" : "var(--warn)"}">${API.workerReady() ? "ElevenLabs Worker bağlı — ses videoya gömülür." : "Seslendirme API'si bağlı değil: video müzik + altyazıyla üretilir; canlı önizlemede cihaz sesi okur. <a href='#/ayarlar'>Bağla</a>"}</div></div>
-        <div class="chips"><button class="chip ${cfg.music ? "on" : ""}" data-tg="music">Müzik</button><button class="chip ${cfg.subs ? "on" : ""}" data-tg="subs">Altyazıyı göm</button>${API.workerReady() ? `<button class="chip" data-tg="aiImages">AI görseller</button>` : ""}<button class="chip" data-tg="monitor">Render sırasında dinle</button></div>
+          <div style="font-size:11.5px;margin-top:5px;color:${API.workerReady() ? "var(--ok)" : "var(--warn)"}">${API.workerReady() ? "ElevenLabs Worker bağlı — ses videoya gömülür." : "Kendi sesini her sahneye kaydedebilirsin (senaryo editöründe). ElevenLabs bağlanırsa kayıt yapmadığın sahneleri o seslendirir. <a href='#/ayarlar'>Bağla</a>"}</div></div>
+        <div class="chips"><button class="chip ${cfg.music ? "on" : ""}" data-tg="music">Müzik</button><button class="chip ${cfg.subs ? "on" : ""}" data-tg="subs">Altyazıyı göm</button>${API.workerReady() ? `<button class="chip" data-tg="aiImages">AI görseller</button>` : ""}<button class="chip on" data-tg="deepen">Sesimi kalınlaştır</button><button class="chip" data-tg="monitor">Render sırasında dinle</button></div>
         <div id="scriptBox"></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-ghost" id="mkScript">${ICON.list} Senaryoyu hazırla / düzenle</button><button class="btn btn-gold" id="start" ${job && job.status === "running" ? "disabled" : ""}>${ICON.film} Videoyu üret</button></div>
         <div style="font-size:12px;color:var(--dim)">Çıktı: ${mime == null ? "<b style='color:var(--err)'>Bu tarayıcı video kaydını desteklemiyor</b>" : (mime.includes("mp4") ? "MP4 (H.264)" : "WebM — bu tarayıcı MP4 kaydı desteklemiyor; iPhone Safari MP4 verir")} · Render gerçek zamanlıdır: 90 sn'lik video ≈ 90 sn sürer.</div>
@@ -298,7 +300,7 @@
     seg("fmt", "format"); seg("qual", "quality"); seg("voice", "voice");
     $$("[data-tg]", v).forEach(b => b.onclick = () => { const k = b.dataset.tg; cfg[k] = !cfg[k]; b.classList.toggle("on", cfg[k]); });
     $("#tsel", v).onchange = (e) => { $("#freeF").style.display = e.target.value ? "none" : ""; edited = null; $("#scriptBox").innerHTML = ""; };
-    let edited = null;
+    let edited = null, recState = null;
     $("#mkScript", v).onclick = async () => {
       const tid = $("#tsel").value; const r = tid ? topicById(tid) : null; const fq = $("#free").value.trim();
       const box = $("#scriptBox"); box.innerHTML = `<div class="skel"></div><div class="skel" style="width:60%"></div>`;
@@ -313,12 +315,32 @@
     };
     function drawEditor() {
       const box = $("#scriptBox");
-      box.innerHTML = `<div class="field"><label>Başlık</label><input id="stitle" value="${esc(edited.title)}"></div>${edited.scenes.map((s, i) => `<div class="scene-edit" data-i="${i}"><div class="h">Sahne ${i + 1} <select data-k="scene">${API.SCENE_IDS.map(id => `<option value="${id}" ${s.scene === id ? "selected" : ""}>${Scenes.SCENE_NAMES[id]}</option>`).join("")}</select><select data-k="cam">${["push", "pull", "pan", "rise", "slow"].map(c => `<option ${s.cam === c ? "selected" : ""}>${c}</option>`).join("")}</select><button class="btn btn-ghost btn-sm" data-del="${i}" style="margin-left:auto;padding:4px 8px">Sil</button></div><textarea data-k="text">${esc(s.text)}</textarea></div>`).join("")}
+      box.innerHTML = `<div class="notice info" style="margin:0 0 10px">${ICON.mic} <b>Kendi sesinle anlat:</b> her sahnede "Sesimi kaydet"e dokun, metni oku, bitince tekrar dokun. Sahne süresi senin okuma süren kadar olur.</div><div class="field"><label>Başlık</label><input id="stitle" value="${esc(edited.title)}"></div>${edited.scenes.map((s, i) => `<div class="scene-edit" data-i="${i}"><div class="h">Sahne ${i + 1} <select data-k="scene">${API.SCENE_IDS.map(id => `<option value="${id}" ${s.scene === id ? "selected" : ""}>${Scenes.SCENE_NAMES[id]}</option>`).join("")}</select><select data-k="cam">${["push", "pull", "pan", "rise", "slow"].map(c => `<option ${s.cam === c ? "selected" : ""}>${c}</option>`).join("")}</select><button class="btn btn-ghost btn-sm" data-del="${i}" style="margin-left:auto;padding:4px 8px">Sil</button></div><textarea data-k="text">${esc(s.text)}</textarea>
+        <div class="rec-row"><button class="btn btn-sm ${s.userAudio ? "btn-ghost" : "btn-line"}" data-rec="${i}">${ICON.mic} ${s.userAudio ? "Yeniden kaydet" : "Sesimi kaydet"}</button><label class="btn btn-ghost btn-sm">${ICON.dl.replace("M12 3v13M7 11l5 5 5-5", "M12 16V3M7 8l5-5 5 5")} Dosya<input type="file" accept="audio/*" data-up="${i}" hidden></label>${s.userAudio ? `<button class="btn btn-ghost btn-sm" data-pl="${i}">${ICON.play} ${s.userDur ? s.userDur.toFixed(1) + " sn" : "Dinle"}</button><button class="btn btn-ghost btn-sm" data-rm="${i}">✕</button>` : ""}</div></div>`).join("")}
       <div style="display:flex;gap:8px"><button class="btn btn-ghost btn-sm" id="addS">+ Sahne ekle</button><button class="btn btn-line btn-sm" id="pvS">${ICON.play} Önizle</button></div>
       <div class="preview-stage" id="pvW" style="display:none;margin-top:10px;${cfg.format === "16:9" ? "aspect-ratio:16/9" : "aspect-ratio:9/16;max-width:300px"}"><canvas id="pvC"></canvas></div>`;
       $("#stitle").oninput = (e) => edited.title = e.target.value;
       $$(".scene-edit", box).forEach(el => { const i = +el.dataset.i; $$("[data-k]", el).forEach(f => f.oninput = f.onchange = () => edited.scenes[i][f.dataset.k] = f.value); });
       $$("[data-del]", box).forEach(b => b.onclick = () => { edited.scenes.splice(+b.dataset.del, 1); drawEditor(); });
+      const setAudio = async (i, blob) => { const sc = edited.scenes[i]; sc.userAudio = blob; try { const a = new Audio(); a.preload = "metadata"; a.src = URL.createObjectURL(blob); sc.userDur = await new Promise(r => { a.onloadedmetadata = () => r(isFinite(a.duration) ? a.duration : 0); a.onerror = () => r(0); setTimeout(() => r(0), 3000); }); if (!sc.userDur) { const ac2 = new (window.AudioContext || window.webkitAudioContext)(); const b = await ac2.decodeAudioData(await blob.arrayBuffer()); sc.userDur = b.duration; ac2.close?.(); } } catch { } drawEditor(); toast(`Sahne ${i + 1} için sesin eklendi`); };
+      $$("[data-rec]", box).forEach(b => b.onclick = async () => {
+        const i = +b.dataset.rec;
+        if (recState && recState.i === i) { recState.rec.stop(); return; }
+        if (recState) return toast("Önce diğer kaydı bitir");
+        if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast("Bu tarayıcı mikrofon kaydını desteklemiyor; 'Dosya' ile yükle");
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+          const rec = new MediaRecorder(stream); const parts = [];
+          rec.ondataavailable = e => e.data.size && parts.push(e.data);
+          rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); const blob = new Blob(parts, { type: rec.mimeType || "audio/mp4" }); recState = null; setAudio(i, blob); };
+          rec.start(); recState = { i, rec };
+          b.innerHTML = "⏺ Kaydediliyor… bitirmek için dokun"; b.classList.add("rec-on");
+          const ta = b.closest(".scene-edit").querySelector("textarea"); ta.classList.add("teleprompter");
+        } catch (e) { toast("Mikrofon izni verilmedi"); }
+      });
+      $$("[data-up]", box).forEach(inp => inp.onchange = () => { const f = inp.files[0]; if (f) setAudio(+inp.dataset.up, f); });
+      $$("[data-pl]", box).forEach(b => b.onclick = () => { const a = new Audio(URL.createObjectURL(edited.scenes[+b.dataset.pl].userAudio)); a.play(); });
+      $$("[data-rm]", box).forEach(b => b.onclick = () => { delete edited.scenes[+b.dataset.rm].userAudio; delete edited.scenes[+b.dataset.rm].userDur; drawEditor(); });
       $("#addS").onclick = () => { edited.scenes.push({ scene: "nur", cam: "push", text: "" }); drawEditor(); };
       let lp; $("#pvS").onclick = () => { if (lp) { lp.stop(); lp = null; return; } const c = $("#pvC"); const [W, H] = Producer.dims(cfg.format, "720"); c.width = W / 2; c.height = H / 2; $("#pvW").style.display = "block"; lp = Producer.livePreview(c, edited.scenes.filter(s => s.text.trim()), edited.title, { onEnd: () => lp = null }); };
       cleanup.push(() => lp && lp.stop());
@@ -470,7 +492,7 @@
       </div>`;
     let prov = s.aiProvider; const sw = () => { $$("#prov button").forEach(b => b.classList.toggle("on", b.dataset.v === prov)); $("#wF").style.display = prov === "worker" ? "" : "none"; $("#gF").style.display = prov === "gemini" ? "" : "none"; };
     $$("#prov button").forEach(b => b.onclick = () => { prov = b.dataset.v; sw(); }); sw();
-    const save = () => { Store.saveSettings({ ...Store.settings(), aiProvider: prov, workerUrl: $("#wu").value.trim(), geminiKey: $("#gk").value.trim(), geminiModel: $("#gm").value.trim() || "gemini-2.5-flash" }); };
+    const save = () => { Store.saveSettings({ ...Store.settings(), aiProvider: prov, workerUrl: $("#wu").value.trim(), geminiKey: $("#gk").value.trim(), geminiModel: $("#gm").value.trim() || "gemini-3.5-flash-lite" }); };
     $("#sv").onclick = () => { save(); toast("Kaydedildi"); render(); };
     $("#ts").onclick = async () => { save(); const o = $("#tres"); o.textContent = "Test ediliyor…"; try { const r = await API.ask("Tek cümleyle: Fatiha suresi kaç ayettir?", "kisa", ""); o.innerHTML = `<span style="color:var(--ok)">✓ SİRÂC AI çalışıyor:</span> ${esc(r.text.slice(0, 200))}`; } catch (e) { o.innerHTML = `<span style="color:var(--err)">✗ ${esc(e.message)}</span>`; } if (API.workerReady()) { const h = await API.workerHealth(); o.innerHTML += `<br>Worker: ${esc(JSON.stringify(h))}`; } };
     $("#wipe").onclick = () => { Object.keys(localStorage).filter(k => k.startsWith("sirac.v1.c.")).forEach(k => localStorage.removeItem(k)); toast("Önbellek temizlendi"); };

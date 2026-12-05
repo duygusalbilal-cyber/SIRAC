@@ -47,7 +47,7 @@ export default {
         const g = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: wantJson ? 0.6 : 0.4 } };
         if (search) g.tools = [{ google_search: {} }];
         if (wantJson && !search) g.generationConfig.responseMimeType = "application/json";
-        const model = env.GEMINI_MODEL || "gemini-2.5-flash";
+        const model = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY }, body: JSON.stringify(g) });
         const d = await r.json(); if (!r.ok) return json({ error: d.error?.message || "AI hatası" }, 502);
         const c = d.candidates?.[0];

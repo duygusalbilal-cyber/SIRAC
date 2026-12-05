@@ -90,7 +90,17 @@ Biçim: Markdown; kısa paragraflar, gerektiğinde başlıklar.`;
       const body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: json ? 0.6 : 0.4 } };
       if (search) body.tools = [{ google_search: {} }];
       if (json && !search) body.generationConfig.responseMimeType = "application/json";
-      const r = await j(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(s.geminiModel || "gemini-2.5-flash")}:generateContent?key=${encodeURIComponent(s.geminiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const call = (model) => j(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(s.geminiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      let r;
+      try { r = await call(s.geminiModel || "gemini-3.5-flash-lite"); }
+      catch (e) {
+        if (!/HTTP (404|400)/.test(e.message)) throw e;
+        // Model kapatıldıysa: hatadaki önerilen modeli ya da hesabın erişebildiği güncel bir flash modelini bul
+        let next = (e.message.match(/models\/(gemini-[\w.-]+)/g) || []).map(x => x.replace("models/", "")).find(m => m !== s.geminiModel);
+        if (!next) { try { const L = await j(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(s.geminiKey)}`); const ok = (L.models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent")).map(m => m.name.replace("models/", "")).filter(n => /^gemini-[\d.]+-flash/.test(n) && !/(image|tts|audio|live|preview|exp)/.test(n)); ok.sort((a, b) => parseFloat(b.slice(7)) - parseFloat(a.slice(7))); next = ok[0]; } catch { } }
+        if (!next) throw e;
+        r = await call(next); Store.saveSettings({ ...Store.settings(), geminiModel: next });
+      }
       const c = r.candidates?.[0];
       const text = (c?.content?.parts || []).map(p => p.text || "").join("");
       const sources = (c?.groundingMetadata?.groundingChunks || []).map(g => g.web).filter(Boolean).map(w => ({ title: w.title, url: w.uri }));

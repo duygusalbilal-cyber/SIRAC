@@ -11,6 +11,7 @@
 | Günün ayeti / hadisi (Sahîh-i Buhârî, Türkçe) | ✅ canlı |
 | Akıllı arama: kütüphane + Kur'an meali araması + video oluşturma | ✅ |
 | Video motoru: senaryo → sahneler → müzik → altyazı → **gerçek MP4/WebM** | ✅ tarayıcıda |
+| **Kendi sesinle anlatım** (sahne başına mikrofon kaydı veya ses dosyası, kalınlaştırma efekti) | ✅ |
 | Video oynatıcı (hız, altyazı, tam ekran, paylaş, indir, kaynaklar) | ✅ |
 | Hesap, favoriler, geçmiş, oynatma listeleri, bildirimler, içerik bildirme | ✅ cihaz içinde |
 | Yönetici paneli (uzman onayı, yayın planı, şikâyet, maliyet takibi) | ✅ cihaz içinde |
@@ -39,6 +40,7 @@ npx wrangler deploy
 ## Dürüst sınırlar
 - **4K yok:** Tarayıcıda gerçek zamanlı kayıt en fazla 1080p. 4K için sunucuda FFmpeg render kuyruğu gerekir (Worker + kuyruk servisi; bir sonraki aşama).
 - **Render süresi = video süresi:** 90 sn'lik video ≈ 90 sn'de üretilir; bu sürede uygulama açık kalmalı.
+- **Model:** Varsayılan Gemini modeli `gemini-3.5-flash-lite`. Google bir modeli kapatırsa uygulama önerilen/erişilebilir güncel modele otomatik geçer.
 - **Seslendirme olmadan:** Video müzik + gömülü altyazıyla üretilir. "Canlı önizleme" cihazın Türkçe sesiyle okur ama bu ses dosyaya gömülemez.
 - **Görseller:** Varsayılan sahneler prosedürel (kod ile çizilen) sinematik sahnelerdir; gerçekçi 3D için görsel API'si gerekir.
 - **İçerik onayı:** 110 konunun özetleri editör taslağıdır; yönetici panelinden uzman onayı verilene kadar "Taslak" etiketiyle gösterilir.

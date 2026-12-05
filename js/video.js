@@ -87,7 +87,7 @@ const Producer = (() => {
     return { scene: i };
   }
   function plan(scenes, title, endCard = 4.5) {
-    let t = 0; const out = scenes.map(s => { const d = s.audioDur ? s.audioDur + .9 : Math.max(5, words(s.text) / 2.35 + 1.2); const ch = chunks(s.text); const tot = ch.reduce((a, c) => a + c.length, 0); let acc = .35; const span = d - .8; const cues = ch.map(c => { const a = acc, b = acc + span * (c.length / tot); acc = b; return { a, b, t: c }; }); const o = { ...s, start: t, dur: d, cues }; t += d; return o; });
+    let t = 0; const out = scenes.map(s => { const d = s.audioDur ? s.audioDur + .9 : s.userDur ? s.userDur + .9 : Math.max(5, words(s.text) / 2.35 + 1.2); const ch = chunks(s.text); const tot = ch.reduce((a, c) => a + c.length, 0); let acc = .35; const span = d - .8; const cues = ch.map(c => { const a = acc, b = acc + span * (c.length / tot); acc = b; return { a, b, t: c }; }); const o = { ...s, start: t, dur: d, cues }; t += d; return o; });
     return { scenes: out, total: t + endCard, endCard, title };
   }
   function vtt(pl) { let o = "WEBVTT\n\n"; let n = 1; pl.scenes.forEach(s => s.cues.forEach(c => { o += `${n++}\n${fmt(s.start + c.a)} --> ${fmt(s.start + c.b)}\n${c.t}\n\n`; })); return o; }
@@ -134,11 +134,17 @@ const Producer = (() => {
       setStage("voice", "run");
       const ac = cfg.ac || new (window.AudioContext || window.webkitAudioContext)();
       try { await ac.resume?.(); } catch { }
-      let voiced = 0;
+      let voiced = 0, own = 0;
+      for (const [i, s] of sc.scenes.entries()) {
+        if (!s.userAudio) continue;
+        setStage("voice", "run", `Kendi sesin ${i + 1}/${sc.scenes.length}`);
+        try { const buf = await s.userAudio.arrayBuffer(); s.audio = await new Promise((res, rej) => { const p = ac.decodeAudioData(buf, res, rej); if (p && p.then) p.then(res, rej); }); s.own = true; s.rate = cfg.deepen ? .93 : 1; s.audioDur = s.audio.duration / s.rate; own++; } catch (e) { job.voiceErr = "Kayıt çözülemedi: " + e.message; }
+      }
+      if (own && !API.workerReady()) setStage("voice", "done", `Kendi sesin · ${own}/${sc.scenes.length} sahne${cfg.deepen ? " · kalınlaştırıldı" : ""}`);
       if (API.workerReady()) {
-        for (const [i, s] of sc.scenes.entries()) { setStage("voice", "run", `${i + 1}/${sc.scenes.length}`); try { const buf = await API.tts(s.text, cfg.voice); s.audio = await ac.decodeAudioData(buf.slice(0)); s.audioDur = s.audio.duration; voiced++; } catch (e) { job.voiceErr = e.message; } }
-        setStage("voice", voiced ? "done" : "skip", voiced ? `ElevenLabs · ${voiced}/${sc.scenes.length} sahne` : "Seslendirme başarısız: " + (job.voiceErr || "").slice(0, 80));
-      } else setStage("voice", "skip", "Seslendirme API'si bağlı değil — video müzik ve altyazıyla üretilecek");
+        for (const [i, s] of sc.scenes.entries()) { if (s.audio) continue; setStage("voice", "run", `${i + 1}/${sc.scenes.length}`); try { const buf = await API.tts(s.text, cfg.voice); s.audio = await ac.decodeAudioData(buf.slice(0)); s.audioDur = s.audio.duration; voiced++; } catch (e) { job.voiceErr = e.message; } }
+        setStage("voice", (voiced || own) ? "done" : "skip", (voiced || own) ? [own ? `Kendi sesin · ${own}` : "", voiced ? `ElevenLabs · ${voiced}` : ""].filter(Boolean).join(" + ") + ` / ${sc.scenes.length} sahne` : "Seslendirme başarısız: " + (job.voiceErr || "").slice(0, 80));
+      } else if (!own) setStage("voice", "skip", "Seslendirme yok — video müzik ve altyazıyla üretilecek");
       // 6 altyazı
       setStage("subs", "run");
       await Promise.all([document.fonts?.load?.("700 40px Cinzel"), document.fonts?.load?.("700 30px Manrope"), document.fonts?.load?.("italic 500 30px 'Cormorant Garamond'"), loadLogo()].filter(Boolean)).catch(() => { });
@@ -153,7 +159,9 @@ const Producer = (() => {
       const dest = ac.createMediaStreamDestination(); const mix = ac.createGain(); mix.connect(dest); if (cfg.monitor) mix.connect(ac.destination);
       const mus = cfg.music !== false ? music(ac, mix, pl.total) : null;
       const t0 = ac.currentTime + .25;
-      pl.scenes.forEach((s, i) => { if (s.audio) { const src = ac.createBufferSource(); src.buffer = s.audio; const g = ac.createGain(); g.gain.value = 1; src.connect(g).connect(mix); src.start(t0 + s.start + .35); if (mus) { mus.gain.setTargetAtTime(.12, t0 + s.start + .2, .3); mus.gain.setTargetAtTime(.3, t0 + s.start + .35 + s.audio.duration, .6); } } if (i > 0 && mus) boom(ac, mix, t0 + s.start); });
+      pl.scenes.forEach((s, i) => { if (s.audio) { const src = ac.createBufferSource(); src.buffer = s.audio; const g = ac.createGain(); g.gain.value = 1;
+          if (s.own) { src.playbackRate.value = s.rate || 1; const hp = ac.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 70; const ls = ac.createBiquadFilter(); ls.type = "lowshelf"; ls.frequency.value = 200; ls.gain.value = cfg.deepen ? 7 : 3; const pk = ac.createBiquadFilter(); pk.type = "peaking"; pk.frequency.value = 3000; pk.gain.value = 2; const cp = ac.createDynamicsCompressor(); cp.threshold.value = -22; cp.ratio.value = 4; g.gain.value = 1.4; src.connect(hp).connect(ls).connect(pk).connect(cp).connect(g).connect(mix); } else src.connect(g).connect(mix);
+          src.start(t0 + s.start + .35); if (mus) { mus.gain.setTargetAtTime(.12, t0 + s.start + .2, .3); mus.gain.setTargetAtTime(.3, t0 + s.start + .35 + (s.audioDur || s.audio.duration), .6); } } if (i > 0 && mus) boom(ac, mix, t0 + s.start); });
       const vs = cv.captureStream(30); const stream = new MediaStream([...vs.getVideoTracks(), ...dest.stream.getAudioTracks()]);
       const rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: cfg.quality === "1080" ? 9e6 : 5e6, audioBitsPerSecond: 160000 });
       const parts = []; rec.ondataavailable = e => e.data.size && parts.push(e.data);
@@ -184,7 +192,7 @@ const Producer = (() => {
       if (!blob.size) throw new Error("Kayıt boş çıktı");
       const dur = await new Promise(r => { const v = document.createElement("video"); v.preload = "metadata"; v.muted = true; v.onloadedmetadata = () => r(isFinite(v.duration) ? v.duration : pl.total); v.onerror = () => r(0); v.src = URL.createObjectURL(blob); setTimeout(() => r(pl.total), 4000); });
       if (!dur) throw new Error("Oluşan dosya okunamadı");
-      const rec2 = { id: job.id, title: job.title, topicId: topic?.id || null, query: cfg.query || null, blob, mime: realMime, w: W, h: H, format: cfg.format, duration: pl.total, thumb: thumbUrl, vtt: vttText, script: sc.scenes.map(s => ({ scene: s.scene, cam: s.cam, text: s.text })), ayat: ayahs.map(a => a.ref), sources: topic?.sources || cfg.sources || ["kuran"], voice: voiced ? "ElevenLabs" : "Yok (müzik + altyazı)", createdAt: Date.now(), owner: Store.profile()?.name || "misafir", status: "taslak" };
+      const rec2 = { id: job.id, title: job.title, topicId: topic?.id || null, query: cfg.query || null, blob, mime: realMime, w: W, h: H, format: cfg.format, duration: pl.total, thumb: thumbUrl, vtt: vttText, script: sc.scenes.map(s => ({ scene: s.scene, cam: s.cam, text: s.text })), ayat: ayahs.map(a => a.ref), sources: topic?.sources || cfg.sources || ["kuran"], voice: own ? "Kendi sesin" + (voiced ? " + ElevenLabs" : "") : voiced ? "ElevenLabs" : "Yok (müzik + altyazı)", createdAt: Date.now(), owner: Store.profile()?.name || "misafir", status: "taslak" };
       await Store.saveVideo(rec2); Store.track("videos"); Store.track("render_sec", Math.round(pl.total));
       setStage("qc", "done", `${(blob.size / 1048576).toFixed(1)} MB · ${realMime.includes("mp4") ? "MP4" : "WebM"} · ${W}×${H}`);
       job.status = "done"; job.result = rec2.id; emit();
@@ -202,13 +210,14 @@ const Producer = (() => {
   /* ---------- Canlı önizleme (render etmeden; cihaz sesiyle okur) ---------- */
   function livePreview(canvas, scenes, title, { onEnd, speak = true } = {}) {
     const W = canvas.width, H = canvas.height, x = canvas.getContext("2d"); const pl = plan(scenes, title);
-    let stop = false, t0 = performance.now(), spoken = -1; loadLogo();
+    let stop = false, t0 = performance.now(), spoken = -1, aud = null; loadLogo();
     const voice = speechSynthesis?.getVoices?.().find(v => /tr/i.test(v.lang) && /male|erkek|cem|yelda|tolga/i.test(v.name)) || speechSynthesis?.getVoices?.().find(v => /^tr/i.test(v.lang));
     const loop = () => { if (stop) return; const T = (performance.now() - t0) / 1000; const r = frame(x, W, H, pl, Math.min(T, pl.total - .01));
+      if (r.scene !== spoken && r.scene >= 0 && pl.scenes[r.scene].userAudio) { spoken = r.scene; try { speechSynthesis.cancel(); } catch { } if (aud) aud.pause(); aud = new Audio(URL.createObjectURL(pl.scenes[r.scene].userAudio)); aud.play().catch(() => { }); }
       if (speak && "speechSynthesis" in window && r.scene !== spoken && r.scene >= 0) { spoken = r.scene; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(pl.scenes[r.scene].text); u.lang = "tr-TR"; if (voice) u.voice = voice; u.pitch = .62; u.rate = .9; speechSynthesis.speak(u); }
       if (T >= pl.total) { stop = true; onEnd && onEnd(); return; } requestAnimationFrame(loop); };
     loop();
-    return { stop: () => { stop = true; try { speechSynthesis.cancel(); } catch { } }, total: pl.total };
+    return { stop: () => { stop = true; try { speechSynthesis.cancel(); } catch { } if (aud) aud.pause(); }, total: pl.total };
   }
 
   return { start, get job() { return job; }, on: (f) => { subs.add(f); return () => subs.delete(f); }, cancel: () => { if (job) job.cancel = true; }, clear: () => { if (job && job.status !== "running") { job = null; emit(); } }, livePreview, templateScript, plan, dims, pickMime, STAGES };
