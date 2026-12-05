@@ -189,10 +189,10 @@
     <div class="foot"><b>SİRÂC</b> · Bilginin ışığı, hakikatin sesi.<br>Kur'an metinleri: api.alquran.cloud (Diyanet meali) · Hadis: Sahîh-i Buhârî (hadith-api)</div>`;
 
     $("#hs", v).onsubmit = (e) => { e.preventDefault(); const q = e.target.q.value.trim(); if (q) location.hash = "#/ara?q=" + encodeURIComponent(q); };
-    API.dailyAyah().then(a => { const it = a.items; $("#dAyet").innerHTML = `<div class="k">Günün ayeti</div><div class="ar">${it.map(x => esc(x.ar)).join(" ۝ ")}</div><div class="tr">${it.map(x => esc(x.tr)).join(" ")}</div><div class="src">${esc(a.label)} · Diyanet meali</div><div class="acts"><button class="btn btn-ghost btn-sm" data-act="speak" data-text="${esc(it.map(x => x.tr).join(" "))}">${ICON.speaker} Dinle</button><button class="btn btn-ghost btn-sm" data-act="share" data-title="Günün ayeti" data-text="${esc(it.map(x => x.tr).join(" ") + " (" + a.label + ")")}">${ICON.share} Paylaş</button><button class="btn btn-line btn-sm" data-go="#/sor?q=${encodeURIComponent(a.label + " ayetini açıklar mısın?")}">Tefsirini sor</button></div>`; })
-      .catch(e => { $("#dAyet").innerHTML = `<div class="k">Günün ayeti</div><div class="tr">Kur'an servisine şu an ulaşılamadı. İnternet bağlantını kontrol et.</div><div class="acts"><button class="btn btn-ghost btn-sm" onclick="location.reload()">Tekrar dene</button></div>`; });
-    API.dailyHadith().then(h => { $("#dHadis").innerHTML = `<div class="k">Günün hadisi</div><div class="tr">${esc(h.text.length > 520 ? h.text.slice(0, 520) + "…" : h.text)}</div><div class="src">${esc(h.book)} · Hadis no ${h.n} ${h.ref ? "· " + esc(h.ref) : ""} · <span class="pill ok">${h.grade}</span></div><div class="src" style="font-size:11px">Türkçe çeviri: hadith-api topluluk çevirisi; metin editör kontrolünden geçmemiştir.</div><div class="acts"><button class="btn btn-ghost btn-sm" data-act="speak" data-text="${esc(h.text.slice(0, 900))}">${ICON.speaker} Dinle</button><button class="btn btn-ghost btn-sm" data-act="share" data-title="Günün hadisi" data-text="${esc(h.text.slice(0, 700) + " (" + h.book + ", " + h.n + ")")}">${ICON.share} Paylaş</button></div>`; })
-      .catch(() => { $("#dHadis").innerHTML = `<div class="k">Günün hadisi</div><div class="tr">Hadis servisine şu an ulaşılamadı.</div>`; });
+    API.dailyAyah().then(a => { const it = a.items; ($("#dAyet") || {}).innerHTML = `<div class="k">Günün ayeti</div><div class="ar">${it.map(x => esc(x.ar)).join(" ۝ ")}</div><div class="tr">${it.map(x => esc(x.tr)).join(" ")}</div><div class="src">${esc(a.label)} · Diyanet meali</div><div class="acts"><button class="btn btn-ghost btn-sm" data-act="speak" data-text="${esc(it.map(x => x.tr).join(" "))}">${ICON.speaker} Dinle</button><button class="btn btn-ghost btn-sm" data-act="share" data-title="Günün ayeti" data-text="${esc(it.map(x => x.tr).join(" ") + " (" + a.label + ")")}">${ICON.share} Paylaş</button><button class="btn btn-line btn-sm" data-go="#/sor?q=${encodeURIComponent(a.label + " ayetini açıklar mısın?")}">Tefsirini sor</button></div>`; })
+      .catch(e => { ($("#dAyet") || {}).innerHTML = `<div class="k">Günün ayeti</div><div class="tr">Kur'an servisine şu an ulaşılamadı. İnternet bağlantını kontrol et.</div><div class="acts"><button class="btn btn-ghost btn-sm" onclick="location.reload()">Tekrar dene</button></div>`; });
+    API.dailyHadith().then(h => { ($("#dHadis") || {}).innerHTML = `<div class="k">Günün hadisi</div><div class="tr">${esc(h.text.length > 520 ? h.text.slice(0, 520) + "…" : h.text)}</div><div class="src">${esc(h.book)} · Hadis no ${h.n} ${h.ref ? "· " + esc(h.ref) : ""} · <span class="pill ok">${h.grade}</span></div><div class="src" style="font-size:11px">Türkçe çeviri: hadith-api topluluk çevirisi; metin editör kontrolünden geçmemiştir.</div><div class="acts"><button class="btn btn-ghost btn-sm" data-act="speak" data-text="${esc(h.text.slice(0, 900))}">${ICON.speaker} Dinle</button><button class="btn btn-ghost btn-sm" data-act="share" data-title="Günün hadisi" data-text="${esc(h.text.slice(0, 700) + " (" + h.book + ", " + h.n + ")")}">${ICON.share} Paylaş</button></div>`; })
+      .catch(() => { ($("#dHadis") || {}).innerHTML = `<div class="k">Günün hadisi</div><div class="tr">Hadis servisine şu an ulaşılamadı.</div>`; });
   });
   document.addEventListener("click", (e) => { const a = e.target.closest("[data-act]"); if (!a) return; if (a.dataset.act === "speak") speak(a.dataset.text); if (a.dataset.act === "share") shareText(a.dataset.title, a.dataset.text); });
 
@@ -380,20 +380,22 @@
     let edited = null, recState = null;
     $("#mkScript", v).onclick = async () => {
       const tid = $("#tsel").value; const r = tid ? topicById(tid) : null; const fq = $("#free").value.trim();
-      const box = $("#scriptBox"); box.innerHTML = `<div class="skel"></div><div class="skel" style="width:60%"></div>`;
+      const box = $("#scriptBox"); if (!box) return; box.innerHTML = `<div class="skel"></div><div class="skel" style="width:60%"></div>`;
       try {
         let sc;
         if (r && r.t.video && HANDCRAFTED[r.t.video]) sc = structuredClone(HANDCRAFTED[r.t.video]);
         else if (API.aiReady()) { const ctx = r ? `${r.t.summary}\n${(r.t.lessons || []).join(" ")}` : fq; sc = await API.script({ title: r ? r.t.title : fq, context: ctx, seconds: 90 }); }
         else if (r) { const ay = []; for (const x of (r.t.ayat || []).slice(0, 2)) { try { ay.push(await API.ayat(x, 6)); } catch { } } sc = Producer.templateScript(r.t, ay); }
         else { box.innerHTML = `<div class="notice">Serbest konu için senaryo yazımı SİRÂC AI bağlantısı gerektirir. Kütüphaneden bir konu seç ya da <a href="#/ayarlar">AI'yı bağla</a>.</div>`; return; }
-        edited = sc; drawEditor();
+        edited = sc;
+        let restored = 0; for (const s of edited.scenes) { if (s.userAudio || !s.text?.trim()) continue; const c = await Store.getCover("own:" + Scenes.hash(s.text.trim())).catch(() => null); if (c?.blob) { s.userAudio = c.blob; s.userDur = await Producer.Assets.duration(c.blob); restored++; } }
+        drawEditor(); if (restored) toast(`🎙 Bu konu için daha önce kaydettiğin ses yüklendi (${restored} sahne)`, 4000);
       } catch (e) { box.innerHTML = `<div class="notice">Senaryo hazırlanamadı: ${esc(e.message)}</div>`; }
     };
     /* ---- Tek seferde kayıt: teleprompter + otomatik sahne bölme ---- */
     async function recordAll() {
       if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast("Bu tarayıcı mikrofon kaydını desteklemiyor; 'Hazır kaydı yükle'yi kullan");
-      let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch { return toast("Mikrofon izni verilmedi"); }
+      let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch { modal(`<h2>Mikrofon izni kapalı</h2><p style="color:var(--muted);font-size:14px">Safari'de izin daha önce reddedildi. Açmak için:</p><ol style="font-size:14px;padding-left:18px;line-height:1.7"><li>Adres çubuğunun solundaki <b>aA</b> (ya da ⋯) simgesine dokun</li><li><b>Web Sitesi Ayarları</b>'nı seç</li><li><b>Mikrofon</b> → <b>Sor</b> ya da <b>İzin Ver</b></li><li>Sayfayı yenile ve tekrar <b>Sesimi kaydet</b>'e bas</li></ol><p style="font-size:13px;color:var(--dim)">Bulamazsan: iPhone <b>Ayarlar → Safari → Mikrofon → Sor</b>.</p><button class="btn btn-gold" data-close>Tamam</button>`); return; }
       const list = edited.scenes.filter(s => s.text.trim());
       const nW = list.reduce((a, s) => a + s.text.trim().split(/\s+/).length, 0); const estS = Math.round(nW / 2.2 + list.length * 0.6); const est = estS >= 60 ? `${Math.floor(estS / 60)} dk ${estS % 60} sn` : `${estS} sn`;
       const ov = document.createElement("div");
@@ -444,14 +446,14 @@
         const toWav = (f32) => { const n = f32.length, ab = new ArrayBuffer(44 + n * 2), v2 = new DataView(ab); const w = (o, s) => [...s].forEach((c, i) => v2.setUint8(o + i, c.charCodeAt(0)));
           w(0, "RIFF"); v2.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v2.setUint32(16, 16, true); v2.setUint16(20, 1, true); v2.setUint16(22, 1, true); v2.setUint32(24, sr, true); v2.setUint32(28, sr * 2, true); v2.setUint16(32, 2, true); v2.setUint16(34, 16, true); w(36, "data"); v2.setUint32(40, n * 2, true);
           for (let i = 0; i < n; i++) { const x = Math.max(-1, Math.min(1, f32[i])); v2.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true); } return new Blob([ab], { type: "audio/wav" }); };
-        list.forEach((s, k) => { const a = cuts[k] * win, b = Math.min(N, cuts[k + 1] * win); const seg = data.slice(a, b); const fade = Math.min(seg.length >> 1, Math.round(sr * 0.015)); for (let i = 0; i < fade; i++) { seg[i] *= i / fade; seg[seg.length - 1 - i] *= i / fade; } s.userAudio = toWav(seg); s.userDur = seg.length / sr; delete s.aiVoice; });
+        list.forEach((s, k) => { const a = cuts[k] * win, b = Math.min(N, cuts[k + 1] * win); const seg = data.slice(a, b); const fade = Math.min(seg.length >> 1, Math.round(sr * 0.015)); for (let i = 0; i < fade; i++) { seg[i] *= i / fade; seg[seg.length - 1 - i] *= i / fade; } s.userAudio = toWav(seg); s.userDur = seg.length / sr; delete s.aiVoice; Store.saveCover("own:" + Scenes.hash(s.text.trim()), s.userAudio).catch(() => { }); });
         ac2.close?.();
         const tiny = list.filter(s => s.userDur < 0.8).length;
         drawEditor(); toast(tiny ? `⚠ ${tiny} sahne çok kısa kaldı; o sahneleri ayrıca "Yeniden kaydet" ile düzeltebilirsin` : `✓ Sesin ${list.length} sahneye bölündü (${(buf.duration).toFixed(0)} sn)`, 5000); $("#scriptBox")?.scrollIntoView({ behavior: "smooth", block: "start" });
       } catch (e) { toast("Kayıt işlenemedi: " + e.message, 5000); }
     }
     function drawEditor() {
-      const box = $("#scriptBox");
+      const box = $("#scriptBox"); if (!box) return;
       const hasAll = edited.scenes.filter(s => s.text.trim()).every(s => s.userAudio);
       const nW = edited.scenes.reduce((a, s) => a + (s.text.trim() ? s.text.trim().split(/\s+/).length : 0), 0);
       const estS = Math.round(nW / 2.2 + edited.scenes.length * 0.6); const est = estS >= 60 ? `${Math.floor(estS / 60)} dk ${estS % 60} sn` : `${estS} sn`;
