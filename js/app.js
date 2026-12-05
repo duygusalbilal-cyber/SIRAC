@@ -717,6 +717,11 @@
         <div id="imgOut"></div>
         <div id="tres" style="font-size:13px"></div>
         <hr class="g" style="margin:10px 0">
+        <div class="box" style="margin:0 0 10px"><h3>🔐 Ayarları başka cihaza taşı</h3>
+          <p style="font-size:13px;color:var(--muted);margin:0 0 10px">Anahtarlar güvenlik için yalnız bu cihazda saklanır. Başka cihazda (PC, tablet) kullanmak için burada <b>şifreli bir aktarım kodu</b> oluştur, diğer cihazda yapıştır. Kod hiçbir sunucuya gitmez.</p>
+          <div class="field"><label>Aktarım şifresi (en az 4 karakter; diğer cihazda da gerekecek)</label><input id="xpw" type="text" class="secret" autocomplete="off" placeholder="Örn: 2580"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn btn-gold btn-sm" id="xExp">Kodu oluştur ve kopyala</button><button class="btn btn-ghost btn-sm" id="xImpB">Kod yapıştır (bu cihaza al)</button></div>
+          <div id="xOut" style="margin-top:8px;font-size:13px"></div></div>
         <button class="btn btn-ghost" id="wipe">Önbelleği temizle</button>
         <button class="btn btn-ghost" id="wipeCov">Gerçekçi kapakları sil ve yeniden üret</button>
       </div>`;
@@ -764,6 +769,30 @@
       b.disabled = false;
     };
     $("#ts").onclick = async () => { save(); const o = $("#tres"); o.textContent = "Test ediliyor…"; try { const r = await API.ask("Tek cümleyle: Fatiha suresi kaç ayettir?", "kisa", ""); o.innerHTML = `<span style="color:var(--ok)">✓ SİRÂC AI çalışıyor:</span> ${esc(r.text.slice(0, 200))}`; } catch (e) { o.innerHTML = `<span style="color:var(--err)">✗ ${esc(e.message)}</span>`; } if (API.workerReady()) { const h = await API.workerHealth(); o.innerHTML += `<br>Worker: ${esc(JSON.stringify(h))}`; } };
+    /* ---- Şifreli ayar aktarımı (AES-GCM, PBKDF2) ---- */
+    const XKEYS = ["aiProvider", "geminiKey", "geminiModel", "workerUrl", "elevenVoice", "voiceStyle", "imageProvider", "pollKey", "ghToken", "ghRepo", "ttsModel", "imageModel", "format", "quality"];
+    const kdf = async (pw, salt) => { const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]); return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 150000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]); };
+    const b64e = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const b64d = (s2) => Uint8Array.from(atob(s2.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s2.length + 3) % 4)), c => c.charCodeAt(0));
+    $("#xExp").onclick = async () => {
+      const pw = $("#xpw").value.trim(); if (pw.length < 4) return toast("En az 4 karakterlik bir aktarım şifresi yaz");
+      save(); const st = Store.settings(); const data = {}; XKEYS.forEach(k => { if (st[k]) data[k] = st[k]; }); data.askIntro = Store.get("askIntro", true);
+      const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await kdf(pw, salt), new TextEncoder().encode(JSON.stringify(data))));
+      const code = "SIRAC1." + b64e(salt) + "." + b64e(iv) + "." + b64e(ct);
+      let ok = false; try { await navigator.clipboard.writeText(code); ok = true; } catch { }
+      $("#xOut").innerHTML = `<div style="color:var(--ok)">${ok ? "✓ Kod kopyalandı." : "Kodu aşağıdan kopyala."} Diğer cihazda SİRÂC → Ayarlar → <b>Kod yapıştır</b> ile aynı şifreyi kullan.</div><textarea readonly rows="3" style="width:100%;margin-top:6px;background:#0b1226;border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:8px;font-size:12px;word-break:break-all">${esc(code)}</textarea><div style="font-size:12px;color:var(--warn);margin-top:4px">Kodu ve şifreyi aynı yerde paylaşma; ikisi birlikte anahtarlarını açar.</div>`;
+    };
+    $("#xImpB").onclick = () => modal(`<h2>Ayarları bu cihaza al</h2><div class="field"><label>Aktarım kodu (SIRAC1. ile başlar)</label><textarea id="xc" rows="4" style="font-size:12px"></textarea></div><div class="field" style="margin-top:8px"><label>Aktarım şifresi</label><input id="xp2" type="text" class="secret" autocomplete="off"></div><button class="btn btn-gold" id="xGo" style="margin-top:10px;width:100%">Ayarları al</button><div id="xr" style="margin-top:8px;font-size:13px"></div>`, (m, close) => {
+      $("#xGo", m).onclick = async () => {
+        try {
+          const parts = $("#xc", m).value.trim().split("."); if (parts[0] !== "SIRAC1" || parts.length !== 4) throw new Error("Kod biçimi hatalı");
+          const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(parts[2]) }, await kdf($("#xp2", m).value.trim(), b64d(parts[1])), b64d(parts[3])).catch(() => { throw new Error("Şifre yanlış ya da kod bozuk"); });
+          const data = JSON.parse(new TextDecoder().decode(pt)); const st = { ...Store.settings() }; XKEYS.forEach(k => { if (data[k] != null) st[k] = data[k]; }); Store.saveSettings(st); if (data.askIntro != null) Store.set("askIntro", data.askIntro);
+          close(); toast("✓ Ayarlar ve anahtarlar bu cihaza alındı"); render();
+        } catch (e) { $("#xr", m).innerHTML = `<span style="color:var(--err)">✗ ${esc(e.message)}</span>`; }
+      };
+    });
     $("#wipeCov").onclick = async () => { await Store.clearCovers(); coverIdSet = null; coverURL.clear(); Store.set("coverBlockedUntil", 0); toast("Kapaklar silindi; Kütüphane'den yeniden oluşturabilirsin"); };
     $("#wipe").onclick = () => { Object.keys(localStorage).filter(k => k.startsWith("sirac.v1.c.")).forEach(k => localStorage.removeItem(k)); toast("Önbellek temizlendi"); };
     API.ayat("1:1", 1).then(() => $("#s1").innerHTML = '<span class="pill ok">Çalışıyor</span>').catch(() => $("#s1").innerHTML = '<span class="pill">Ulaşılamadı</span>');
