@@ -55,13 +55,52 @@
   const fmtT = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   function topicCard(t, c, label) {
     const pr = Store.progress("t:" + t.id);
-    return `<div class="card vcard" data-go="#/konu/${t.id}"><div class="vthumb"><canvas data-scene="${t.scene || c.scene}" data-seed="${Scenes.hash(t.id) % 9}"></canvas>${label ? `<span class="lbl">${label}</span>` : ""}<span class="dur">${t.video ? "Editör senaryosu" : (t.ayat?.length ? t.ayat.length + " ayet grubu" : "Belgesel")}</span><div class="play">${ICON.play}</div></div>${pr ? `<div class="prog"><i style="width:${Math.min(100, pr.t / pr.d * 100)}%"></i></div>` : ""}<div class="vbody"><h3>${esc(t.title)}</h3><p>${esc(t.sub)}</p></div></div>`;
+    return `<div class="card vcard" data-go="#/konu/${t.id}"><div class="vthumb"><canvas data-scene="${t.scene || c.scene}" data-seed="${Scenes.hash(t.id) % 9}"></canvas>${coverImg(t.id)}${label ? `<span class="lbl">${label}</span>` : ""}<span class="dur">${t.video ? "Editör senaryosu" : (t.ayat?.length ? t.ayat.length + " ayet grubu" : "Belgesel")}</span><div class="play">${ICON.play}</div></div>${pr ? `<div class="prog"><i style="width:${Math.min(100, pr.t / pr.d * 100)}%"></i></div>` : ""}<div class="vbody"><h3>${esc(t.title)}</h3><p>${esc(t.sub)}</p></div></div>`;
   }
   function videoCard(v) {
     const pr = Store.progress(v.id);
     return `<div class="card vcard" data-go="#/izle/${v.id}"><div class="vthumb">${v.thumb ? `<img src="${v.thumb}" alt="" style="object-position:center 35%">` : `<canvas data-scene="nur"></canvas>`}<span class="lbl">${v.format === "9:16" ? "DİKEY" : "YATAY"}</span><span class="dur">${fmtT(v.duration)}</span><div class="play">${ICON.play}</div></div>${pr ? `<div class="prog"><i style="width:${Math.min(100, pr.t / pr.d * 100)}%"></i></div>` : ""}<div class="vbody"><h3>${esc(v.title)}</h3><p>${new Date(v.createdAt).toLocaleDateString("tr-TR")} · ${esc(v.voice === "ElevenLabs" ? "Seslendirmeli" : "Müzik + altyazı")}</p></div></div>`;
   }
-  function paintThumbs(root = app) { requestAnimationFrame(() => $$("canvas[data-scene]", root).forEach(cv => { if (cv._p) return; cv._p = 1; try { Scenes.thumb(cv, cv.dataset.scene, +cv.dataset.seed || 0, 2 + (+cv.dataset.seed || 0)); } catch (e) { } })); }
+  /* ---------- Gerçekçi kapaklar (AI görsel, cihazda saklanır) ---------- */
+  const coverURL = new Map(); let coverIdSet = null;
+  const Covers = {
+    queue: [], running: false, done: 0, listeners: new Set(),
+    async ids() { if (!coverIdSet) coverIdSet = new Set(await Store.coverIds().catch(() => [])); return coverIdSet; },
+    async url(id) { if (coverURL.has(id)) return coverURL.get(id); const r = await Store.getCover(id).catch(() => null); if (!r) return null; const u = URL.createObjectURL(r.blob); coverURL.set(id, u); return u; },
+    blocked() { return (Store.get("coverBlockedUntil", 0) > Date.now()); },
+    enqueue(list) { list.forEach(x => { if (!this.queue.find(q => q.t.id === x.t.id)) this.queue.push(x); }); this.run(); },
+    async run() {
+      if (this.running || !API.imageReady() || this.blocked()) return; this.running = true;
+      const ids = await this.ids();
+      while (this.queue.length) {
+        const { t, c } = this.queue.shift(); if (ids.has(t.id)) continue;
+        this.emit({ t, st: "run" });
+        try {
+          const prompt = API.scenePrompt({ scene: t.scene || c.scene, text: `${t.title} — ${t.sub}`, visual: (t.cover || "") }, "16:9") + " Symbolic landscape or setting only, evoking the theme; no people in the foreground.";
+          const src = await API.image(prompt, "16:9");
+          const blob = await shrink(src, 768, 432);
+          await Store.saveCover(t.id, blob); ids.add(t.id); this.done++;
+          this.emit({ t, st: "ok", url: await this.url(t.id) });
+        } catch (e) {
+          this.emit({ t, st: "err", msg: e.message });
+          if (/kota|faturalandırma|görünmüyor|401/i.test(e.message)) { Store.set("coverBlockedUntil", Date.now() + (/faturalandırma|görünmüyor/.test(e.message) ? 24 : 1) * 3600e3); Store.set("coverBlockMsg", e.message); this.queue = []; break; }
+        }
+        await new Promise(r => setTimeout(r, 1200));
+      }
+      this.running = false; this.emit({ st: "idle" });
+    },
+    emit(ev) { this.listeners.forEach(f => { try { f(ev); } catch { } }); }
+  };
+  async function shrink(src, W, H) { const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); const c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d"); const r = Math.max(W / im.width, H / im.height); x.drawImage(im, (W - im.width * r) / 2, (H - im.height * r) / 2, im.width * r, im.height * r); return new Promise(res => c.toBlob(res, "image/jpeg", .82)); }
+  function applyCover(img, url) { img.onload = () => img.classList.add("on"); img.src = url; }
+  async function paintCovers(root = app) {
+    const ids = await Covers.ids();
+    $$("img.cover[data-cover]", root).forEach(async img => { if (img.src) return; const id = img.dataset.cover; if (ids.has(id)) { const u = await Covers.url(id); if (u) applyCover(img, u); } });
+  }
+  Covers.listeners.add(ev => { if (ev.st === "ok") $$(`img.cover[data-cover="${ev.t.id}"]`).forEach(img => applyCover(img, ev.url)); });
+  const coverImg = (id) => `<img class="cover" data-cover="${id}" alt="">`;
+
+  function paintThumbs(root = app) { paintCovers(root); requestAnimationFrame(() => $$("canvas[data-scene]", root).forEach(cv => { if (cv._p) return; cv._p = 1; try { Scenes.thumb(cv, cv.dataset.scene, +cv.dataset.seed || 0, 2 + (+cv.dataset.seed || 0)); } catch (e) { } })); }
   const empty = (msg, cta = "") => `<div class="empty">${ICON.film}<div>${msg}</div>${cta}</div>`;
 
   /* ---------- Router ---------- */
@@ -135,7 +174,7 @@
 
     <section class="sec"><div class="sec-h"><h2>Sana özel <em>öneriler</em></h2></div><div class="rail">${recos.map(({ t, c }) => topicCard(t, c)).join("")}</div></section>
 
-    <section class="sec"><div class="sec-h"><h2>Kategoriler</h2><a href="#/kesfet">Kütüphane</a></div><div class="cat-grid">${CATEGORIES.map(c => `<div class="cat" data-go="#/kategori/${c.id}"><canvas data-scene="${c.scene}" data-seed="${Scenes.hash(c.id) % 5}"></canvas><small>${esc(c.harf || "")} · ${c.topics.length} KONU</small><b>${esc(c.name)}</b></div>`).join("")}</div></section>
+    <section class="sec"><div class="sec-h"><h2>Kategoriler</h2><a href="#/kesfet">Kütüphane</a></div><div class="cat-grid">${CATEGORIES.map(c => `<div class="cat" data-go="#/kategori/${c.id}"><canvas data-scene="${c.scene}" data-seed="${Scenes.hash(c.id) % 5}"></canvas>${c.topics[0] ? coverImg(c.topics[0].id) : ""}<small>${esc(c.harf || "")} · ${c.topics.length} KONU</small><b>${esc(c.name)}</b></div>`).join("")}</div></section>
     <div class="foot"><b>SİRÂC</b> · Bilginin ışığı, hakikatin sesi.<br>Kur'an metinleri: api.alquran.cloud (Diyanet meali) · Hadis: Sahîh-i Buhârî (hadith-api)</div>`;
 
     $("#hs", v).onsubmit = (e) => { e.preventDefault(); const q = e.target.q.value.trim(); if (q) location.hash = "#/ara?q=" + encodeURIComponent(q); };
@@ -152,12 +191,28 @@
     <div class="pad" style="margin:10px 0 4px"><form class="searchbox" id="ks"><input name="q" placeholder="Kütüphanede ya da Kur'an'da ara…"><button class="btn btn-gold btn-sm">Ara</button></form></div>
     ${CATEGORIES.map(c => `<section class="sec"><div class="sec-h"><h2><em>${esc(c.harf || "")}</em> ${esc(c.name)}</h2><a href="#/kategori/${c.id}">Tümü</a></div><div class="rail">${c.topics.map(t => topicCard(t, c)).join("")}</div></section>`).join("")}`;
     $("#ks", v).onsubmit = (e) => { e.preventDefault(); location.hash = "#/ara?q=" + encodeURIComponent(e.target.q.value); };
+    coverBar(v.querySelector(".page-h"));
   });
+  async function coverBar(after) {
+    if (!API.imageReady()) return;
+    const all = ALL(); const bar = document.createElement("div"); bar.className = "cover-bar"; after.after(bar);
+    const draw = async (live) => {
+      const ids = await Covers.ids(); const n = all.filter(({ t }) => ids.has(t.id)).length;
+      const blocked = Covers.blocked();
+      bar.innerHTML = `<div class="tx"><b>Gerçekçi kapaklar ${n}/${all.length}</b>${blocked ? esc(Store.get("coverBlockMsg", "Görsel kotası dolu")) + " · Kapaklar kodla çizilmiş sahnelerle gösteriliyor." : Covers.running ? "Oluşturuluyor… " + esc(live || "") + " Sayfada gezinmeye devam edebilirsin." : n >= all.length ? "Tüm kapaklar hazır." : "Her konu için yapay zekâ ile gerçekçi kapak görseli üretilir ve cihazda saklanır."}<div class="bar"><i style="width:${n / all.length * 100}%"></i></div></div>${blocked ? `<button class="btn btn-ghost btn-sm" id="cbRetry">Tekrar dene</button>` : Covers.running ? `<button class="btn btn-ghost btn-sm" id="cbStop">Durdur</button>` : n < all.length ? `<button class="btn btn-gold btn-sm" id="cbGo">Oluştur</button>` : ""}`;
+      $("#cbGo", bar)?.addEventListener("click", () => { Covers.enqueue(all.filter(({ t }) => !ids.has(t.id))); draw(); });
+      $("#cbStop", bar)?.addEventListener("click", () => { Covers.queue = []; toast("Mevcut görsel bitince duracak"); });
+      $("#cbRetry", bar)?.addEventListener("click", () => { Store.set("coverBlockedUntil", 0); Covers.enqueue(all.filter(({ t }) => !ids.has(t.id))); draw(); });
+    };
+    const l = (ev) => { if (!bar.isConnected) return; draw(ev.st === "run" ? ev.t.title : ""); };
+    Covers.listeners.add(l); cleanup.push(() => Covers.listeners.delete(l)); draw();
+  }
   route(/^\/kategori\/([\w-]+)$/, (v, m) => {
     const c = CATEGORIES.find(x => x.id === m[1]); if (!c) return v.innerHTML = empty("Kategori bulunamadı");
     v.innerHTML = `<div class="topic-hero" style="height:200px"><canvas data-scene="${c.scene}"></canvas><button class="icon-btn back" onclick="history.back()">${ICON.back}</button><div class="t"><h1>${esc(c.name)}</h1><p>${c.topics.length} konu</p></div></div>
-    <p class="prose" style="color:var(--muted)">${esc(c.desc)}</p>
-    <div class="list">${c.topics.map(t => `<div class="row" data-go="#/konu/${t.id}"><div class="th"><canvas data-scene="${t.scene || c.scene}" data-seed="${Scenes.hash(t.id) % 9}"></canvas></div><div class="tx"><b>${esc(t.title)}</b><span>${esc(t.sub)}</span></div>${statusPill(t.id)}</div>`).join("")}</div>`;
+    <p class="prose" style="color:var(--muted)">${esc(c.desc)}</p><div id="cbHere"></div>
+    <div class="list">${c.topics.map(t => `<div class="row" data-go="#/konu/${t.id}"><div class="th"><canvas data-scene="${t.scene || c.scene}" data-seed="${Scenes.hash(t.id) % 9}"></canvas>${coverImg(t.id)}</div><div class="tx"><b>${esc(t.title)}</b><span>${esc(t.sub)}</span></div>${statusPill(t.id)}</div>`).join("")}</div>`;
+    coverBar($("#cbHere", v));
   });
   function statusPill(id) { const s = Store.status(id); return s === "onayli" ? `<span class="pill ok">Onaylı</span>` : s === "inceleme" ? `<span class="pill warn">İncelemede</span>` : `<span class="pill">Taslak</span>`; }
 
@@ -168,7 +223,7 @@
     const fav = Store.isFav("t:" + t.id); const st = Store.status(t.id);
     const vids = (await Store.allVideos().catch(() => [])).filter(x => x.topicId === t.id);
     const related = c.topics.filter(x => x.id !== t.id).slice(0, 8);
-    v.innerHTML = `<div class="topic-hero"><canvas id="tc"></canvas><button class="icon-btn back" onclick="history.back()">${ICON.back}</button><div class="t"><span class="pill gold">${esc(c.name)}</span><h1>${esc(t.title)}</h1><p>${esc(t.sub)}</p></div></div>
+    v.innerHTML = `<div class="topic-hero"><canvas id="tc"></canvas>${coverImg(t.id)}<button class="icon-btn back" onclick="history.back()">${ICON.back}</button><div class="t"><span class="pill gold">${esc(c.name)}</span><h1>${esc(t.title)}</h1><p>${esc(t.sub)}</p></div></div>
       ${st !== "onayli" ? `<div class="notice">Bu içerik SİRÂC editör taslağıdır; uzman onayı ${st === "inceleme" ? "incelemede" : "bekliyor"}. Ayet metinleri doğrudan Kur'an kaynağından gelir.</div>` : `<div class="notice info">Bu içerik editör ve uzman kontrolünden geçmiştir.</div>`}
       <div class="prose"><p>${esc(t.summary)}</p></div>
       <div class="pad" style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 4px">
@@ -185,6 +240,7 @@
       <div class="box"><h3>Kaynaklar</h3><ul class="src-list">${(t.sources || []).map(s => `<li>${esc(srcName(s))}</li>`).join("")}${(t.ayat || []).map(a => `<li>${esc(API.refLabel(a))}</li>`).join("")}</ul></div>
       <div class="pad" style="display:flex;gap:8px;margin:6px 0"><button class="btn btn-ghost btn-sm" id="rep">${ICON.flag} İçerik bildir</button><button class="btn btn-ghost btn-sm" data-act="share" data-title="${esc(t.title)}" data-text="${esc(t.title + " — " + t.summary)}">${ICON.share} Paylaş</button></div>
       <section class="sec"><div class="sec-h"><h2>İlgili <em>konular</em></h2></div><div class="rail">${related.map(x => topicCard(x, c)).join("")}</div></section>`;
+    Covers.ids().then(ids => { if (!ids.has(t.id) && API.imageReady() && !Covers.blocked()) { Covers.queue.unshift({ t, c }); Covers.run(); } });
     const tc = $("#tc", v); Scenes.thumb(tc, t.scene || c.scene, Scenes.hash(t.id) % 9);
     let anim = true, t0 = performance.now(); const tick = () => { if (!anim || !tc.isConnected) return; const x = tc.getContext("2d"); Scenes.draw(x, tc.width, tc.height, t.scene || c.scene, (performance.now() - t0) / 1000 + 2, ((performance.now() - t0) / 14000) % 1, "slow", Scenes.hash(t.id) % 9); requestAnimationFrame(tick); }; tick(); cleanup.push(() => anim = false);
     $("#fav", v).onclick = (e) => { const on = Store.toggleFav("t:" + t.id); e.currentTarget.innerHTML = on ? ICON.heartF : ICON.heart; toast(on ? "Favorilere eklendi" : "Favorilerden çıkarıldı"); };
@@ -223,7 +279,7 @@
     res.innerHTML = `
       <div class="pad" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><a class="btn btn-gold btn-sm" href="#/studyo?q=${encodeURIComponent(query)}">${ICON.film} "${esc(query)}" için video oluştur</a><a class="btn btn-line btn-sm" href="#/sor?q=${encodeURIComponent(query)}">${ICON.spark} SİRÂC AI'ya sor</a></div>
       ${vids.length ? `<section class="sec"><div class="sec-h"><h2>Mevcut <em>videolar</em></h2></div><div class="rail">${vids.map(videoCard).join("")}</div></section>` : ""}
-      <section class="sec"><div class="sec-h"><h2>Kütüphane & <em>kıssalar</em></h2><span style="font-size:12px;color:var(--dim)">${tops.length} sonuç</span></div>${tops.length ? `<div class="list">${tops.map(t => `<div class="row" data-go="#/konu/${t.id}"><div class="th"><canvas data-scene="${t.scene || t.cat.scene}" data-seed="${Scenes.hash(t.id) % 9}"></canvas></div><div class="tx"><b>${esc(t.title)}</b><span>${esc(t.cat.name)} · ${esc(t.sub)}</span></div></div>`).join("")}</div>` : `<div class="pad">${empty("Bu konu kütüphanede henüz işlenmedi. Araştırma motoru Kur'an'da arıyor; SİRÂC AI ile araştırıp video oluşturabilirsin.")}</div>`}</section>
+      <section class="sec"><div class="sec-h"><h2>Kütüphane & <em>kıssalar</em></h2><span style="font-size:12px;color:var(--dim)">${tops.length} sonuç</span></div>${tops.length ? `<div class="list">${tops.map(t => `<div class="row" data-go="#/konu/${t.id}"><div class="th"><canvas data-scene="${t.scene || t.cat.scene}" data-seed="${Scenes.hash(t.id) % 9}"></canvas>${coverImg(t.id)}</div><div class="tx"><b>${esc(t.title)}</b><span>${esc(t.cat.name)} · ${esc(t.sub)}</span></div></div>`).join("")}</div>` : `<div class="pad">${empty("Bu konu kütüphanede henüz işlenmedi. Araştırma motoru Kur'an'da arıyor; SİRÂC AI ile araştırıp video oluşturabilirsin.")}</div>`}</section>
       <section class="sec"><div class="sec-h"><h2>Kur'an'daki <em>ilgili ayetler</em></h2></div><div class="box" id="qr" style="margin-top:0"><div class="skel"></div><div class="skel" style="width:70%"></div></div></section>
       ${tops.length ? `<section class="sec"><div class="sec-h"><h2>Bunlar da <em>ilgini çekebilir</em></h2></div><div class="rail">${ALL().filter(({ t, c }) => c.id === tops[0].cat.id && !tops.find(x => x.id === t.id)).slice(0, 8).map(({ t, c }) => topicCard(t, c)).join("")}</div></section>` : ""}`;
     paintThumbs(res);
@@ -494,6 +550,7 @@
         <div id="tres" style="font-size:13px"></div>
         <hr class="g" style="margin:10px 0">
         <button class="btn btn-ghost" id="wipe">Önbelleği temizle</button>
+        <button class="btn btn-ghost" id="wipeCov">Gerçekçi kapakları sil ve yeniden üret</button>
       </div>`;
     let prov = s.aiProvider; const sw = () => { $$("#prov button").forEach(b => b.classList.toggle("on", b.dataset.v === prov)); $("#wF").style.display = prov === "worker" ? "" : "none"; $("#gF").style.display = prov === "gemini" ? "" : "none"; };
     $$("#prov button").forEach(b => b.onclick = () => { prov = b.dataset.v; sw(); }); sw();
@@ -528,6 +585,7 @@
       b.disabled = false;
     };
     $("#ts").onclick = async () => { save(); const o = $("#tres"); o.textContent = "Test ediliyor…"; try { const r = await API.ask("Tek cümleyle: Fatiha suresi kaç ayettir?", "kisa", ""); o.innerHTML = `<span style="color:var(--ok)">✓ SİRÂC AI çalışıyor:</span> ${esc(r.text.slice(0, 200))}`; } catch (e) { o.innerHTML = `<span style="color:var(--err)">✗ ${esc(e.message)}</span>`; } if (API.workerReady()) { const h = await API.workerHealth(); o.innerHTML += `<br>Worker: ${esc(JSON.stringify(h))}`; } };
+    $("#wipeCov").onclick = async () => { await Store.clearCovers(); coverIdSet = null; coverURL.clear(); Store.set("coverBlockedUntil", 0); toast("Kapaklar silindi; Kütüphane'den yeniden oluşturabilirsin"); };
     $("#wipe").onclick = () => { Object.keys(localStorage).filter(k => k.startsWith("sirac.v1.c.")).forEach(k => localStorage.removeItem(k)); toast("Önbellek temizlendi"); };
     API.ayat("1:1", 1).then(() => $("#s1").innerHTML = '<span class="pill ok">Çalışıyor</span>').catch(() => $("#s1").innerHTML = '<span class="pill">Ulaşılamadı</span>');
     API.hadith(1).then(() => $("#s2").innerHTML = '<span class="pill ok">Çalışıyor</span>').catch(() => $("#s2").innerHTML = '<span class="pill">Ulaşılamadı</span>');

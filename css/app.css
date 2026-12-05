@@ -282,3 +282,15 @@ hr.g{border:0;height:1px;background:linear-gradient(90deg,transparent,var(--line
 @keyframes recp{50%{opacity:.6}}
 .scene-edit textarea.teleprompter{font-size:19px;line-height:1.6;color:#fff6dc}
 .secret{-webkit-text-security:disc;text-security:disc}
+
+input,textarea,select{font-size:16px!important}
+html,body{max-width:100%;overflow-x:hidden}
+/* Gerçekçi kapaklar */
+.vthumb img.cover,.th img.cover,.cat img.cover,.topic-hero img.cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .8s ease}
+.vthumb img.cover.on,.th img.cover.on,.cat img.cover.on,.topic-hero img.cover.on{opacity:1}
+.th{position:relative}.cat img.cover{z-index:0}
+.topic-hero img.cover{animation:kb 24s ease-in-out infinite alternate}
+.cover-bar{margin:6px 16px 0;padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,rgba(230,184,92,.12),rgba(20,31,61,.6));border:1px solid var(--line);display:flex;gap:12px;align-items:center}
+.cover-bar .tx{flex:1;font-size:13px;color:var(--muted)}
+.cover-bar .tx b{display:block;color:var(--text);font-size:14px}
+.cover-bar .bar{height:4px;border-radius:4px;background:rgba(255,255,255,.08);margin-top:6px;overflow:hidden}.cover-bar .bar i{display:block;height:100%;background:var(--gold)}

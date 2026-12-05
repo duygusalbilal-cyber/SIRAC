@@ -13,15 +13,15 @@ const Store = (() => {
     if (dbp) return dbp;
     dbp = new Promise((res, rej) => {
       if (!("indexedDB" in window)) return rej(new Error("IndexedDB yok"));
-      const r = indexedDB.open("sirac", 1);
-      r.onupgradeneeded = () => { r.result.createObjectStore("videos", { keyPath: "id" }); };
+      const r = indexedDB.open("sirac", 2);
+      r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains("videos")) d.createObjectStore("videos", { keyPath: "id" }); if (!d.objectStoreNames.contains("covers")) d.createObjectStore("covers", { keyPath: "id" }); };
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
     });
     return dbp;
   }
-  async function idb(mode, fn) {
+  async function idb(mode, fn, store = "videos") {
     const d = await db();
-    return new Promise((res, rej) => { const tx = d.transaction("videos", mode); const st = tx.objectStore("videos"); const out = fn(st); tx.oncomplete = () => res(out && out.result !== undefined ? out.result : out); tx.onerror = () => rej(tx.error); });
+    return new Promise((res, rej) => { const tx = d.transaction(store, mode); const st = tx.objectStore(store); const out = fn(st); tx.oncomplete = () => res(out && out.result !== undefined ? out.result : out); tx.onerror = () => rej(tx.error); });
   }
 
   return {
@@ -44,6 +44,10 @@ const Store = (() => {
     getVideo: (id) => idb("readonly", st => st.get(id)),
     allVideos: () => idb("readonly", st => st.getAll()).then(a => (a || []).sort((x, y) => y.createdAt - x.createdAt)),
     delVideo: (id) => idb("readwrite", st => st.delete(id)),
+    getCover: (id) => idb("readonly", st => st.get(id), "covers"),
+    saveCover: (id, blob) => idb("readwrite", st => st.put({ id, blob, at: Date.now() }), "covers"),
+    coverIds: () => idb("readonly", st => st.getAllKeys(), "covers"),
+    clearCovers: () => idb("readwrite", st => st.clear(), "covers"),
     // içerik onay durumu (yönetici)
     status: (topicId) => get("approvals", {})[topicId] || "taslak",
     setStatus: (topicId, s) => upd("approvals", {}, o => { o[topicId] = s; return o; })
