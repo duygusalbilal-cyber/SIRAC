@@ -34,6 +34,21 @@ const Producer = (() => {
     return { title: topic.title.toLocaleUpperCase("tr") + " – " + topic.sub, scenes: scenes.slice(0, 9) };
   }
 
+  /* ---------- Açılış sorusu ---------- */
+  function questionFor(topic, query) {
+    if (query) { const q = query.trim(); return /[?]$/.test(q) ? q : q + "?"; }
+    if (!topic) return "";
+    const cat = (CATEGORIES.find(c => c.topics.some(t => t.id === topic.id)) || {}).id;
+    const t = topic.title;
+    if (/\?$/.test(t)) return t;
+    return ({ peygamberler: `${t} kimdir, hayatında neler yaşadı?`, kissalar: `${t} kıssasında ne anlatılır, bize ne öğretir?`, sahabe: `${t} kimdir, onu örnek yapan neydi?`,
+      tarih: `${t} nasıl gerçekleşti, neden önemli?`, ahiret: `${t} hakkında Kur'an ve sahih kaynaklar ne söyler?`, iman: `${t} nedir, hayatımızda ne ifade eder?` }[cat]) || `${t} hakkında neler biliyoruz?`;
+  }
+  function withQuestion(sc, question) {
+    if (!question || !sc?.scenes || sc.scenes.some(s => s.isQ)) return sc;
+    return { ...sc, scenes: [{ scene: "gece", cam: "push", isQ: true, question, text: `Sizden gelen soru: ${question} Hadi birlikte cevaplayalım ve açıklayalım.` }, ...sc.scenes] };
+  }
+
   /* ---------- Müzik: WebAudio ile üretilen sinematik pad (Hicaz dizisi) ---------- */
   function music(ac, out, total) {
     const master = ac.createGain(); master.gain.value = 0; master.connect(out);
@@ -79,7 +94,15 @@ const Producer = (() => {
     const fadeIn = Math.min(1, lt / .7), fadeOut = Math.min(1, (s.dur - lt) / .7); const a = 1 - Math.min(fadeIn, fadeOut);
     if (a > 0) { x.fillStyle = `rgba(0,0,0,${a})`; x.fillRect(0, 0, W, H); }
     // açılış başlığı
-    if (i === 0 && lt < 4.2) { const q = Math.min(1, lt / 1, (4.2 - lt) / .8); x.save(); x.globalAlpha = q; x.textAlign = "center"; x.fillStyle = "#e6b85c"; x.font = `700 ${22 * U}px Manrope, sans-serif`; x.fillText("S İ R Â C   B E L G E S E L", W / 2, H * .3); const parts = title.split(" – "); x.font = `700 ${(W < H ? 54 : 64) * U}px Cinzel, serif`; const g = x.createLinearGradient(0, H * .3, 0, H * .42); g.addColorStop(0, "#fff2c8"); g.addColorStop(1, "#d6a24a"); x.fillStyle = g; wrap(x, parts[0], W * .86).forEach((l, k) => x.fillText(l, W / 2, H * .38 + k * 62 * U)); if (parts[1]) { x.fillStyle = "#f1e6cf"; x.font = `italic 500 ${30 * U}px "Cormorant Garamond", serif`; wrap(x, parts[1], W * .8).forEach((l, k) => x.fillText(l, W / 2, H * .47 + k * 36 * U)); } x.restore(); }
+    if (s.isQ) { const q = Math.min(1, lt / .9, (s.dur - lt) / .6); x.save(); x.globalAlpha = Math.max(0, q); x.textAlign = "center";
+      x.font = `700 ${(W < H ? 50 : 54) * U}px Cinzel, serif`; const ql = wrap(x, s.question || s.text, W * .8); const lh = (W < H ? 66 : 70) * U;
+      const ph = 120 * U + ql.length * lh, py = H * (W < H ? .3 : .26), pw = W * .88;
+      x.fillStyle = "rgba(5,7,13,.62)"; x.strokeStyle = "rgba(230,184,92,.75)"; x.lineWidth = 2 * U; const rx = W / 2 - pw / 2, r = 26 * U;
+      x.beginPath(); x.moveTo(rx + r, py); x.arcTo(rx + pw, py, rx + pw, py + ph, r); x.arcTo(rx + pw, py + ph, rx, py + ph, r); x.arcTo(rx, py + ph, rx, py, r); x.arcTo(rx, py, rx + pw, py, r); x.closePath(); x.fill(); x.stroke();
+      x.fillStyle = "#e6b85c"; x.font = `800 ${24 * U}px Manrope, sans-serif`; x.fillText("❓  S İ Z D E N   G E L E N   S O R U", W / 2, py + 62 * U);
+      x.fillStyle = "#fff2d6"; x.font = `700 ${(W < H ? 50 : 54) * U}px Cinzel, serif`; ql.forEach((l, k) => x.fillText(l, W / 2, py + 62 * U + (k + 1) * lh));
+      x.restore(); }
+    if (i === 0 && lt < 4.2 && !s.isQ) { const q = Math.min(1, lt / 1, (4.2 - lt) / .8); x.save(); x.globalAlpha = q; x.textAlign = "center"; x.fillStyle = "#e6b85c"; x.font = `700 ${22 * U}px Manrope, sans-serif`; x.fillText("S İ R Â C   B E L G E S E L", W / 2, H * .3); const parts = title.split(" – "); x.font = `700 ${(W < H ? 54 : 64) * U}px Cinzel, serif`; const g = x.createLinearGradient(0, H * .3, 0, H * .42); g.addColorStop(0, "#fff2c8"); g.addColorStop(1, "#d6a24a"); x.fillStyle = g; wrap(x, parts[0], W * .86).forEach((l, k) => x.fillText(l, W / 2, H * .38 + k * 62 * U)); if (parts[1]) { x.fillStyle = "#f1e6cf"; x.font = `italic 500 ${30 * U}px "Cormorant Garamond", serif`; wrap(x, parts[1], W * .8).forEach((l, k) => x.fillText(l, W / 2, H * .47 + k * 36 * U)); } x.restore(); }
     // altyazı
     if (opts.subs !== false) { const cue = s.cues.find(c => lt >= c.a && lt < c.b); if (cue) { x.save(); x.font = `700 ${(W < H ? 38 : 34) * U}px Manrope, sans-serif`; x.textAlign = "center"; const lines = wrap(x, cue.t, W * .84); const lh = 48 * U, by = H - (W < H ? 300 : 90) * U - (lines.length - 1) * lh; lines.forEach((l, k) => { const yy = by + k * lh; const tw = x.measureText(l).width; x.fillStyle = "rgba(0,0,0,.55)"; x.fillRect(W / 2 - tw / 2 - 14 * U, yy - 36 * U, tw + 28 * U, 48 * U); x.fillStyle = "#fff8e6"; x.fillText(l, W / 2, yy); }); x.restore(); } }
     // köşe filigran
@@ -149,6 +172,7 @@ const Producer = (() => {
       else if (topic) { sc = templateScript(topic, ayahs); setStage("script", "done", "Kütüphane şablonu (AI bağlı değil)"); }
       else throw new Error("Serbest konu için SİRÂC AI bağlantısı gerekir (Ayarlar)");
       if (cfg.editScenes) sc.scenes = cfg.editScenes;
+      if (cfg.askIntro !== false) sc = withQuestion(sc, cfg.question || questionFor(topic, cfg.query));
       job.script = sc; job.title = sc.title || cfg.title;
       // 4 görseller
       setStage("visuals", "run");
@@ -235,7 +259,7 @@ const Producer = (() => {
       if (!blob.size) throw new Error("Kayıt boş çıktı");
       const dur = await new Promise(r => { const v = document.createElement("video"); v.preload = "metadata"; v.muted = true; v.onloadedmetadata = () => r(isFinite(v.duration) ? v.duration : pl.total); v.onerror = () => r(0); v.src = URL.createObjectURL(blob); setTimeout(() => r(pl.total), 4000); });
       if (!dur) throw new Error("Oluşan dosya okunamadı");
-      const rec2 = { id: job.id, title: job.title, topicId: topic?.id || null, query: cfg.query || null, blob, mime: realMime, w: W, h: H, format: cfg.format, duration: pl.total, thumb: thumbUrl, vtt: vttText, script: sc.scenes.map(s => ({ scene: s.scene, cam: s.cam, text: s.text })), ayat: ayahs.map(a => a.ref), sources: topic?.sources || cfg.sources || ["kuran"], voice: own ? "Kendi sesin" + (voiced ? " + yapay zekâ sesi" : "") : voiced ? (API.workerReady() ? "ElevenLabs" : "Gemini sesi") : "Yok (müzik + altyazı)", createdAt: Date.now(), owner: Store.profile()?.name || "misafir", status: "taslak" };
+      const rec2 = { id: job.id, title: job.title, topicId: topic?.id || null, query: cfg.query || null, blob, mime: realMime, w: W, h: H, format: cfg.format, duration: pl.total, thumb: thumbUrl, vtt: vttText, script: sc.scenes.map(s => ({ scene: s.scene, cam: s.cam, text: s.text, isQ: s.isQ, question: s.question })), ayat: ayahs.map(a => a.ref), sources: topic?.sources || cfg.sources || ["kuran"], voice: own ? "Kendi sesin" + (voiced ? " + yapay zekâ sesi" : "") : voiced ? (API.workerReady() ? "ElevenLabs" : "Gemini sesi") : "Yok (müzik + altyazı)", createdAt: Date.now(), owner: Store.profile()?.name || "misafir", status: "taslak" };
       await Store.saveVideo(rec2); Store.track("videos"); Store.track("render_sec", Math.round(pl.total));
       setStage("qc", "done", `${(blob.size / 1048576).toFixed(1)} MB · ${realMime.includes("mp4") ? "MP4" : "WebM"} · ${W}×${H}`);
       job.status = "done"; job.result = rec2.id; emit();
@@ -275,7 +299,7 @@ const Producer = (() => {
     // küçük resim
     let thumb = ""; try { const tc = document.createElement("canvas"); tc.width = 480; tc.height = Math.round(480 * H / W); await loadLogo(); frame(tc.getContext("2d"), tc.width, tc.height, pl, 2.4, { subs: false }); thumb = tc.toDataURL("image/jpeg", .8); } catch { }
     const [W4, H4] = cfg.format === "16:9" ? [3840, 2160] : [2160, 3840];
-    const jobJson = { id: job.id, title: job.title, W: W4, H: H4, subs: cfg.subs !== false, endCard: pl.endCard, audio: "audio.wav", scenes: pl.scenes.map((s, i) => ({ img: `s${i}.jpg`, start: s.start, dur: s.dur, cam: s.cam, cues: s.cues })) };
+    const jobJson = { id: job.id, title: job.title, W: W4, H: H4, subs: cfg.subs !== false, endCard: pl.endCard, audio: "audio.wav", scenes: pl.scenes.map((s, i) => ({ img: `s${i}.jpg`, start: s.start, dur: s.dur, cam: s.cam, cues: s.cues, question: s.isQ ? (s.question || "") : undefined })) };
     files.push({ name: "job.json", blob: new Blob([JSON.stringify(jobJson)], { type: "application/json" }) });
     const sha = await API.submitRender(job.id, files, (m) => setStage("render", "run", m));
     try { ac.close?.(); } catch { }
@@ -301,7 +325,7 @@ const Producer = (() => {
     return { stop: () => { stop = true; try { speechSynthesis.cancel(); } catch { } if (aud) aud.pause(); }, total: pl.total };
   }
 
-  return { notify, prepare, Assets, start, get job() { return job; }, on: (f) => { subs.add(f); return () => subs.delete(f); }, cancel: () => { if (job) job.cancel = true; }, clear: () => { if (job && job.status !== "running") { job = null; emit(); } }, livePreview, templateScript, plan, dims, pickMime, STAGES };
+  return { questionFor, withQuestion, notify, prepare, Assets, start, get job() { return job; }, on: (f) => { subs.add(f); return () => subs.delete(f); }, cancel: () => { if (job) job.cancel = true; }, clear: () => { if (job && job.status !== "running") { job = null; emit(); } }, livePreview, templateScript, plan, dims, pickMime, STAGES };
 })();
 
 function findTopics(q) {

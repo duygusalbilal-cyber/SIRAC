@@ -1,6 +1,6 @@
 /* SİRÂC service worker: uygulama kabuğu önbellekte, API yanıtları ağdan (çevrimdışıysa önbellekten) */
-const V = "sirac-v1796454923";
-const SHELL = ["./", "index.html", "css/app.css?v=1796454923", "js/data.js?v=1796454923", "js/store.js?v=1796454923", "js/api.js?v=1796454923", "js/scenes.js?v=1796454923", "js/video.js?v=1796454923", "js/app.js?v=1796454923", "icon.png", "img/hero.jpg", "img/icon-512.png", "manifest.json"];
+const V = "sirac-v1796455237";
+const SHELL = ["./", "index.html", "css/app.css?v=1796455237", "js/data.js?v=1796455237", "js/store.js?v=1796455237", "js/api.js?v=1796455237", "js/scenes.js?v=1796455237", "js/video.js?v=1796455237", "js/app.js?v=1796455237", "icon.png", "img/hero.jpg", "img/icon-512.png", "manifest.json"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", e => {

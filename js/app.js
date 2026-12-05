@@ -261,7 +261,8 @@
     $("#prev", v).onclick = async () => {
       if (lp) { lp.stop(); lp = null; $("#pvWrap").style.display = "none"; return; }
       const ayahs = []; for (const r of (t.ayat || []).slice(0, 2)) { try { ayahs.push(await API.ayat(r, 6)); } catch { } }
-      const sc = t.video && HANDCRAFTED[t.video] ? HANDCRAFTED[t.video] : Producer.templateScript(t, ayahs);
+      let sc = t.video && HANDCRAFTED[t.video] ? HANDCRAFTED[t.video] : Producer.templateScript(t, ayahs);
+      if (Store.get("askIntro", true)) sc = Producer.withQuestion(sc, Producer.questionFor(t));
       const wrap = $("#pvWrap"); wrap.style.display = "block"; wrap.style.position = "relative"; wrap.scrollIntoView({ behavior: "smooth", block: "center" });
       let ov = $("#pvOv"); if (!ov) { ov = document.createElement("div"); ov.id = "pvOv"; ov.style.cssText = "position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:rgba(5,7,13,.78);font-size:13.5px;padding:16px;z-index:2"; wrap.appendChild(ov); }
       ov.style.display = "grid"; ov.innerHTML = `<div><div class="typing"><i></i><i></i><i></i></div><div id="pvSt" style="margin-top:10px">Sahneler hazırlanıyor…</div></div>`;
@@ -354,7 +355,7 @@
   route(/^\/studyo$/, async (v, m, q) => {
     const job = Producer.job; const s = Store.settings();
     const pre = q.get("konu") ? topicById(q.get("konu")) : null; const freeQ = q.get("q") || "";
-    const cfg = { format: s.format || "9:16", quality: s.quality || "720", music: s.music !== false, subs: s.subs !== false, aiImages: API.imageReady(), deepen: true, voice: s.voiceStyle || "kalin" };
+    const cfg = { format: s.format || "9:16", quality: s.quality || "720", music: s.music !== false, subs: s.subs !== false, aiImages: API.imageReady(), deepen: true, askIntro: Store.get("askIntro", true), voice: s.voiceStyle || "kalin" };
     const mime = Producer.pickMime();
     v.innerHTML = `<div class="page-h"><h1>Video Stüdyosu</h1><p>Konuyu seç; SİRÂC araştırsın, senaryolaştırsın ve 1-2 dakikalık sinematik videoya dönüştürsün.</p></div>
       ${job && job.status === "running" ? `<div class="notice info">Şu an "${esc(job.title)}" üretiliyor. <a href="#/uretim">Üretim ekranına git →</a></div>` : ""}
@@ -365,7 +366,7 @@
         <div class="field"><label>Kalite</label><div class="seg" id="qual"><button data-v="720">720p</button><button data-v="1080">1080p</button><button data-v="4k">4K · sunucu</button></div><div style="font-size:11.5px;color:var(--dim);margin-top:5px">720p/1080p telefonda üretilir. <b>4K</b> GitHub sunucusunda FFmpeg ile üretilir (5-15 dk; bu sırada uygulamayı kapatabilirsin).${API.ghReady() ? "" : ` <a href="#/ayarlar">4K için GitHub anahtarını ekle →</a>`}</div></div>
         <div class="field"><label>Anlatıcı sesi</label><div class="seg" id="voice"><button data-v="kalin">Kalın</button><button data-v="sakin">Sakin</button><button data-v="belgesel">Belgesel</button><button data-v="duygusal">Duygusal</button><button data-v="ben">🎙 Kendi sesim</button></div>
           <div style="font-size:11.5px;margin-top:5px;color:${API.ttsReady() ? "var(--ok)" : "var(--warn)"}">${API.workerReady() ? "ElevenLabs Worker bağlı — ses videoya gömülür." : API.ttsReady() ? "Gemini yapay zekâ anlatıcısı videoya gömülür (kalın: Algenib, belgesel: Charon, sakin: Iapetus, duygusal: Enceladus). Kendi sesini kaydettiğin sahnelerde senin sesin kullanılır." : "Kendi sesini her sahneye kaydedebilirsin (senaryo editöründe). ElevenLabs bağlanırsa kayıt yapmadığın sahneleri o seslendirir. <a href='#/ayarlar'>Bağla</a>"}</div></div>
-        <div class="chips"><button class="chip ${cfg.music ? "on" : ""}" data-tg="music">Müzik</button><button class="chip ${cfg.subs ? "on" : ""}" data-tg="subs">Altyazıyı göm</button>${API.imageReady() ? `<button class="chip on" data-tg="aiImages">Gerçekçi AI görseller</button>` : ""}<button class="chip on" data-tg="deepen">Sesimi kalınlaştır</button><button class="chip" data-tg="monitor">Render sırasında dinle</button></div>
+        <div class="chips"><button class="chip ${cfg.music ? "on" : ""}" data-tg="music">Müzik</button><button class="chip ${cfg.subs ? "on" : ""}" data-tg="subs">Altyazıyı göm</button>${API.imageReady() ? `<button class="chip on" data-tg="aiImages">Gerçekçi AI görseller</button>` : ""}<button class="chip ${Store.get("askIntro", true) ? "on" : ""}" data-tg="askIntro">❓ Soruyla başla</button><button class="chip on" data-tg="deepen">Sesimi kalınlaştır</button><button class="chip" data-tg="monitor">Render sırasında dinle</button></div>
         ${API.imageReady() ? `<div style="font-size:12px;color:var(--dim);margin-top:-4px">Gerçekçi AI görseller: her sahne için ${API.imgProvider() === "pollinations" ? "Pollinations (ücretsiz FLUX; sahne başına ~15 sn)" : "Gemini"} ile fotoğraf kalitesinde görsel üretilir (yüz, peygamber ve ilahi tasvir yasak). Kota yoksa prosedürel sahnelere düşer. <a href="#/ayarlar">Görsel testini yap</a></div>` : ""}
         <div id="ownNote" class="notice info" style="margin:0;display:none">🎙 <b>Kendi sesinle video:</b> aşağıda <b>"Sesimi kaydet"</b>e dokun, ekrandaki metni baştan sona oku, <b>Bitir</b>'e bas. Ses sahnelere otomatik bölünür.</div>
         <div id="scriptBox"></div>
@@ -375,7 +376,8 @@
     const seg = (id, key) => { $$(`#${id} button`, v).forEach(b => { b.classList.toggle("on", b.dataset.v === cfg[key]); b.onclick = () => { if (b.disabled) return; cfg[key] = b.dataset.v; $$(`#${id} button`, v).forEach(x => x.classList.toggle("on", x === b)); if (!(key === "voice" && cfg[key] === "ben")) Store.saveSettings({ ...Store.settings(), [key === "voice" ? "voiceStyle" : key]: cfg[key] }); if (key === "voice") onVoiceMode(); }; }); };
     const onVoiceMode = () => { const ben = cfg.voice === "ben"; v.classList.toggle("own-voice", ben); const n = $("#ownNote"); if (n) n.style.display = ben ? "" : "none"; if (ben && !edited) $("#mkScript")?.click(); if (ben) setTimeout(() => $("#scriptBox")?.scrollIntoView({ behavior: "smooth", block: "start" }), 400); };
     seg("fmt", "format"); seg("qual", "quality"); seg("voice", "voice");
-    $$("[data-tg]", v).forEach(b => b.onclick = () => { const k = b.dataset.tg; cfg[k] = !cfg[k]; b.classList.toggle("on", cfg[k]); });
+    $$("[data-tg]", v).forEach(b => b.onclick = () => { const k = b.dataset.tg; cfg[k] = !cfg[k]; b.classList.toggle("on", cfg[k]);
+      if (k === "askIntro") { Store.set("askIntro", cfg.askIntro); if (edited) { if (!cfg.askIntro) edited.scenes = edited.scenes.filter(s => !s.isQ); else { const tid = $("#tsel").value; const r = tid ? topicById(tid) : null; edited = Producer.withQuestion(edited, Producer.questionFor(r?.t, r ? null : $("#free").value.trim())); } drawEditor(); } } });
     $("#tsel", v).onchange = (e) => { $("#freeF").style.display = e.target.value ? "none" : ""; edited = null; $("#scriptBox").innerHTML = ""; };
     let edited = null, recState = null;
     $("#mkScript", v).onclick = async () => {
@@ -387,7 +389,7 @@
         else if (API.aiReady()) { const ctx = r ? `${r.t.summary}\n${(r.t.lessons || []).join(" ")}` : fq; sc = await API.script({ title: r ? r.t.title : fq, context: ctx, seconds: 90 }); }
         else if (r) { const ay = []; for (const x of (r.t.ayat || []).slice(0, 2)) { try { ay.push(await API.ayat(x, 6)); } catch { } } sc = Producer.templateScript(r.t, ay); }
         else { box.innerHTML = `<div class="notice">Serbest konu için senaryo yazımı SİRÂC AI bağlantısı gerektirir. Kütüphaneden bir konu seç ya da <a href="#/ayarlar">AI'yı bağla</a>.</div>`; return; }
-        edited = sc;
+        edited = cfg.askIntro !== false ? Producer.withQuestion(sc, Producer.questionFor(r?.t, r ? null : fq)) : sc;
         let restored = 0; for (const s of edited.scenes) { if (s.userAudio || !s.text?.trim()) continue; const c = await Store.getCover("own:" + Scenes.hash(s.text.trim())).catch(() => null); if (c?.blob) { s.userAudio = c.blob; s.userDur = await Producer.Assets.duration(c.blob); restored++; } }
         drawEditor(); if (restored) toast(`🎙 Bu konu için daha önce kaydettiğin ses yüklendi (${restored} sahne)`, 4000);
       } catch (e) { box.innerHTML = `<div class="notice">Senaryo hazırlanamadı: ${esc(e.message)}</div>`; }
@@ -461,7 +463,7 @@
         <p style="margin:0 0 10px;font-size:13.5px;color:var(--muted)">Tek tuşla kaydet: ekrana gelen metnin tamamını baştan sona oku, bitince <b>Bitir</b>'e bas. Uygulama sesini sahnelere kendisi böler.<br><b style="color:var(--gold2)">Gereken kayıt süresi: yaklaşık ${est}</b> (${nW} kelime, sakin tempoda). Sahne aralarında kısa bir nefes al.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-gold" id="recAll">${ICON.mic} ${hasAll ? "Yeniden kaydet" : "Sesimi kaydet"}</button><label class="btn btn-ghost">${ICON.dl.replace("M12 3v13M7 11l5 5 5-5", "M12 16V3M7 8l5-5 5 5")} Hazır kaydı yükle<input type="file" accept="audio/*" id="upAll" hidden></label>${hasAll ? `<button class="btn btn-ghost" id="clrAll">Kayıtları sil</button>` : ""}</div>
         ${hasAll ? `<div style="margin-top:8px;font-size:12.5px;color:var(--ok)">✓ Sesin ${edited.scenes.filter(s => s.userAudio).length} sahneye bölündü · toplam ${edited.scenes.reduce((a, s) => a + (s.userDur || 0), 0).toFixed(0)} sn. Beğenmezsen "Yeniden kaydet".</div>` : ""}
-</div><div class="field"><label>Başlık</label><input id="stitle" value="${esc(edited.title)}"></div>${edited.scenes.map((s, i) => `<div class="scene-edit" data-i="${i}"><div class="h">Sahne ${i + 1} <select data-k="scene">${API.SCENE_IDS.map(id => `<option value="${id}" ${s.scene === id ? "selected" : ""}>${Scenes.SCENE_NAMES[id]}</option>`).join("")}</select><select data-k="cam">${["push", "pull", "pan", "rise", "slow"].map(c => `<option ${s.cam === c ? "selected" : ""}>${c}</option>`).join("")}</select><button class="btn btn-ghost btn-sm" data-del="${i}" style="margin-left:auto;padding:4px 8px">Sil</button></div><textarea data-k="text">${esc(s.text)}</textarea>
+</div><div class="field"><label>Başlık</label><input id="stitle" value="${esc(edited.title)}"></div>${edited.scenes.map((s, i) => `<div class="scene-edit" data-i="${i}"><div class="h">Sahne ${i + 1} <select data-k="scene">${API.SCENE_IDS.map(id => `<option value="${id}" ${s.scene === id ? "selected" : ""}>${Scenes.SCENE_NAMES[id]}</option>`).join("")}</select><select data-k="cam">${["push", "pull", "pan", "rise", "slow"].map(c => `<option ${s.cam === c ? "selected" : ""}>${c}</option>`).join("")}</select><button class="btn btn-ghost btn-sm" data-del="${i}" style="margin-left:auto;padding:4px 8px">Sil</button></div>${s.isQ ? `<div class="field" style="margin-bottom:6px"><label>❓ Ekranda yazacak soru</label><input data-q="${i}" value="${esc(s.question || "")}"></div>` : ""}<textarea data-k="text">${esc(s.text)}</textarea>
         ${s.userAudio ? `<div class="rec-row"><button class="btn btn-ghost btn-sm" data-pl="${i}">${ICON.play} Sesin · ${s.userDur ? s.userDur.toFixed(1) + " sn" : "Dinle"}</button></div>` : ""}</div>`).join("")}
       <div style="display:flex;gap:8px"><button class="btn btn-ghost btn-sm" id="addS">+ Sahne ekle</button><button class="btn btn-line btn-sm" id="pvS">${ICON.play} Önizle</button></div>
       <div class="preview-stage" id="pvW" style="display:none;margin-top:10px;${cfg.format === "16:9" ? "aspect-ratio:16/9" : "aspect-ratio:9/16;max-width:300px"}"><canvas id="pvC"></canvas></div>`;
@@ -490,6 +492,7 @@
       $$("[data-up]", box).forEach(inp => inp.onchange = () => { const f = inp.files[0]; if (f) setAudio(+inp.dataset.up, f); });
       $$("[data-pl]", box).forEach(b => b.onclick = () => { const a = new Audio(URL.createObjectURL(edited.scenes[+b.dataset.pl].userAudio)); a.play(); });
       $$("[data-rm]", box).forEach(b => b.onclick = () => { delete edited.scenes[+b.dataset.rm].userAudio; delete edited.scenes[+b.dataset.rm].userDur; drawEditor(); });
+      $$("[data-q]", box).forEach(inp => inp.oninput = () => { const sc0 = edited.scenes[+inp.dataset.q]; const old = sc0.question; sc0.question = inp.value; const ta = inp.closest(".scene-edit").querySelector("textarea"); if (ta.value.includes(old)) { ta.value = ta.value.replace(old, inp.value); sc0.text = ta.value; } });
       $("#addS").onclick = () => { edited.scenes.push({ scene: "nur", cam: "push", text: "" }); drawEditor(); };
       let lp; $("#pvS").onclick = async () => { if (lp) { lp.stop(); lp = null; return; } const c = $("#pvC"); const [W, H] = Producer.dims(cfg.format, "720"); c.width = W / 2; c.height = H / 2; $("#pvW").style.display = "block";
         const b = $("#pvS"); b.disabled = true; b.textContent = "Hazırlanıyor…"; const list = edited.scenes.filter(s => s.text.trim());

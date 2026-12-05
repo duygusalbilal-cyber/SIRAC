@@ -86,8 +86,18 @@ for i, s in enumerate(J["scenes"]):
         "colorbalance=rs=0.03:bs=-0.03:rh=0.04:bh=-0.04",
         "vignette=angle=PI/5",
     ]
+    # Açılış sorusu
+    if s.get("question"):
+        qa = f"if(lt(t,0.9),t/0.9,if(gt(t,{D-0.6:.3f}),max(0,({D:.3f}-t)/0.6),1))"
+        ql = textwrap.wrap(s["question"], 18 if PORTRAIT else 30) or [" "]
+        qs = int((50 if PORTRAIT else 54) * U); qlh = int(qs * 1.32)
+        py = int(H * (0.30 if PORTRAIT else 0.26)); ph = int(120 * U + len(ql) * qlh); pw = int(W * 0.88)
+        vf.append(f"drawbox=x={(W-pw)//2}:y={py}:w={pw}:h={ph}:color=0x05070d@0.62:t=fill")
+        vf.append(f"drawbox=x={(W-pw)//2}:y={py}:w={pw}:h={ph}:color=0xE6B85C@0.75:t={max(2,int(2*U))}")
+        vf.append(f"drawtext=fontfile='{esc_path(SANS)}':text='S İ Z D E N   G E L E N   S O R U':fontsize={int(24*U)}:fontcolor=0xE6B85C:x=(w-text_w)/2:y={py + int(36*U)}:alpha='{qa}'")
+        vf += lines_filter(ql, SERIF, qs, "0xFFF2D6", f"{py + int(96*U)}", qlh, alpha=qa)
     # Açılış başlığı
-    if i == 0:
+    if i == 0 and not s.get("question"):
         parts = J.get("title", "").split(" – ")
         a = "if(lt(t,1),t,if(gt(t,3.4),max(0,(4.2-t)/0.8),1))"
         vf.append(f"drawtext=fontfile='{esc_path(SANS)}':text='S İ R Â C   B E L G E S E L':fontsize={int(22*U)}:fontcolor=0xE6B85C:x=(w-text_w)/2:y=h*0.27:alpha='{a}':enable='lt(t,4.2)'")
