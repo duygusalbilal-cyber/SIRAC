@@ -261,9 +261,15 @@
       if (lp) { lp.stop(); lp = null; $("#pvWrap").style.display = "none"; return; }
       const ayahs = []; for (const r of (t.ayat || []).slice(0, 2)) { try { ayahs.push(await API.ayat(r, 6)); } catch { } }
       const sc = t.video && HANDCRAFTED[t.video] ? HANDCRAFTED[t.video] : Producer.templateScript(t, ayahs);
-      $("#pvWrap").style.display = "block"; $("#pvWrap").scrollIntoView({ behavior: "smooth", block: "center" });
-      lp = Producer.livePreview($("#pv"), sc.scenes, sc.title, { onEnd: () => { lp = null; } });
-      Store.setProgress("t:" + t.id, 1, 2); toast("Önizleme cihaz sesiyle okunuyor. Kayıtlı video için 'Video oluştur'.");
+      const wrap = $("#pvWrap"); wrap.style.display = "block"; wrap.style.position = "relative"; wrap.scrollIntoView({ behavior: "smooth", block: "center" });
+      let ov = $("#pvOv"); if (!ov) { ov = document.createElement("div"); ov.id = "pvOv"; ov.style.cssText = "position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:rgba(5,7,13,.78);font-size:13.5px;padding:16px;z-index:2"; wrap.appendChild(ov); }
+      ov.style.display = "grid"; ov.innerHTML = `<div><div class="typing"><i></i><i></i><i></i></div><div id="pvSt" style="margin-top:10px">Sahneler hazırlanıyor…</div></div>`;
+      const btn = $("#prev", v); btn.disabled = true;
+      const prep = await Producer.prepare(sc.scenes, { aspect: "16:9", onProgress: (p) => { const e = $("#pvSt"); if (e) e.innerHTML = `${API.imageReady() ? `Gerçekçi görseller ${p.img}/${p.total}` : ""}${API.ttsReady() ? `<br>Anlatıcı sesi ${p.voice}/${p.total}` : ""}<br><span style="color:var(--dim);font-size:12px">İlk seferde biraz sürer; sonra cihazda saklanır, anında açılır.</span>` } });
+      btn.disabled = false; if (!wrap.isConnected) return; ov.style.display = "none";
+      lp = Producer.livePreview($("#pv"), prep.scenes, sc.title, { onEnd: () => { lp = null; } });
+      Store.setProgress("t:" + t.id, 1, 2);
+      if (prep.errs.length) toast(prep.errs[0], 5000);
     };
     cleanup.push(() => lp && lp.stop());
     if (t.ayat?.length) {
@@ -410,7 +416,11 @@
       $$("[data-pl]", box).forEach(b => b.onclick = () => { const a = new Audio(URL.createObjectURL(edited.scenes[+b.dataset.pl].userAudio)); a.play(); });
       $$("[data-rm]", box).forEach(b => b.onclick = () => { delete edited.scenes[+b.dataset.rm].userAudio; delete edited.scenes[+b.dataset.rm].userDur; drawEditor(); });
       $("#addS").onclick = () => { edited.scenes.push({ scene: "nur", cam: "push", text: "" }); drawEditor(); };
-      let lp; $("#pvS").onclick = () => { if (lp) { lp.stop(); lp = null; return; } const c = $("#pvC"); const [W, H] = Producer.dims(cfg.format, "720"); c.width = W / 2; c.height = H / 2; $("#pvW").style.display = "block"; lp = Producer.livePreview(c, edited.scenes.filter(s => s.text.trim()), edited.title, { onEnd: () => lp = null }); };
+      let lp; $("#pvS").onclick = async () => { if (lp) { lp.stop(); lp = null; return; } const c = $("#pvC"); const [W, H] = Producer.dims(cfg.format, "720"); c.width = W / 2; c.height = H / 2; $("#pvW").style.display = "block";
+        const b = $("#pvS"); b.disabled = true; b.textContent = "Hazırlanıyor…"; const list = edited.scenes.filter(s => s.text.trim());
+        const prep = await Producer.prepare(list, { aspect: cfg.format, style: cfg.voice, onProgress: (p) => { b.textContent = `Hazırlanıyor · görsel ${p.img}/${p.total} · ses ${p.voice}/${p.total}`; } });
+        b.disabled = false; b.innerHTML = `${ICON.play} Önizle`; if (prep.errs.length) toast(prep.errs[0], 5000);
+        lp = Producer.livePreview(c, prep.scenes, edited.title, { onEnd: () => lp = null }); };
       cleanup.push(() => lp && lp.stop());
     }
     $("#start", v).onclick = async () => {

@@ -92,6 +92,34 @@ const Producer = (() => {
   }
   function vtt(pl) { let o = "WEBVTT\n\n"; let n = 1; pl.scenes.forEach(s => s.cues.forEach(c => { o += `${n++}\n${fmt(s.start + c.a)} --> ${fmt(s.start + c.b)}\n${c.t}\n\n`; })); return o; }
 
+  /* ---------- Sahne varlıkları: bir kez üret, cihazda sakla, her yerde kullan ---------- */
+  const Assets = {
+    imgKey: (s, aspect) => `img:${Scenes.hash((s.visual || "") + "|" + s.scene + "|" + s.text)}:${aspect}`,
+    voKey: (s, style) => `vo:${Scenes.hash(s.text)}:${style}:${Store.settings().ttsModel || "x"}`,
+    async image(s, aspect) {
+      const k = this.imgKey(s, aspect); const c = await Store.getCover(k).catch(() => null);
+      let blob = c?.blob;
+      if (!blob) { const url = await API.image(API.scenePrompt(s, aspect), aspect); blob = await (await fetch(url)).blob(); Store.saveCover(k, blob).catch(() => { }); }
+      const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(blob); });
+      return im;
+    },
+    async voice(s, style) {
+      const k = this.voKey(s, style); const c = await Store.getCover(k).catch(() => null);
+      if (c?.blob) return c.blob;
+      const b = await API.voice(s.text, style); Store.saveCover(k, b).catch(() => { }); return b;
+    },
+    async duration(blob) { try { const a = new Audio(); a.preload = "metadata"; a.src = URL.createObjectURL(blob); const d = await new Promise(r => { a.onloadedmetadata = () => r(isFinite(a.duration) ? a.duration : 0); a.onerror = () => r(0); setTimeout(() => r(0), 4000); }); if (d) return d; } catch { } try { const ac = new (window.AudioContext || window.webkitAudioContext)(); const b = await ac.decodeAudioData(await blob.arrayBuffer()); ac.close?.(); return b.duration; } catch { return 0; } }
+  };
+  /* Önizleme için sahneleri hazırla: gerçekçi görsel + anlatıcı sesi (paralel) */
+  async function prepare(scenes, { aspect = "16:9", style, onProgress } = {}) {
+    style = style || Store.settings().voiceStyle || "kalin";
+    const out = scenes.map(s => ({ ...s })); let ni = 0, nv = 0, errs = [];
+    const tot = out.length; const rep = () => onProgress && onProgress({ img: ni, voice: nv, total: tot, errs });
+    const imgs = (async () => { if (!API.imageReady()) return; for (const s of out) { if (s.img) { ni++; continue; } try { s.img = await Assets.image(s, aspect); } catch (e) { errs.push("Görsel: " + e.message); if (/kota|faturalandırma|görünmüyor|alınamadı/.test(e.message)) break; } ni++; rep(); } })();
+    const vos = (async () => { if (!API.ttsReady()) return; for (const s of out) { if (s.userAudio) { nv++; continue; } try { s.userAudio = await Assets.voice(s, style); s.userDur = await Assets.duration(s.userAudio); s.aiVoice = true; } catch (e) { errs.push("Ses: " + e.message); if (/kota|görünmüyor/.test(e.message)) break; } nv++; rep(); } })();
+    rep(); await Promise.all([imgs, vos]); return { scenes: out, errs };
+  }
+
   /* ---------- Ana üretim hattı ---------- */
   async function start(cfg) {
     if (job && job.status === "running") throw new Error("Zaten bir video üretiliyor");
@@ -130,7 +158,7 @@ const Producer = (() => {
         for (const [i, s] of sc.scenes.entries()) {
           if (job.cancel) throw new Error("Kullanıcı iptal etti");
           setStage("visuals", "run", `Gerçekçi görsel ${i + 1}/${sc.scenes.length}`);
-          try { const url = await API.image(API.scenePrompt(s, cfg.format), cfg.format); s.img = await new Promise((res, rej) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => res(im); im.onerror = rej; im.src = url; }); s.imgUrl = url; ok++; }
+          try { if (!s.img) s.img = await Assets.image(s, cfg.format); ok++; }
           catch (e) { lastErr = e.message; if (/kota|faturalandırma|görünmüyor/.test(lastErr)) break; }
         }
         setStage("visuals", "done", ok ? `${ok} gerçekçi AI görsel${sc.scenes.length - ok ? ", " + (sc.scenes.length - ok) + " prosedürel" : ""}` : `AI görsel üretilemedi (${lastErr.slice(0, 70)}) — prosedürel sahneler`);
@@ -141,7 +169,7 @@ const Producer = (() => {
       try { await ac.resume?.(); } catch { }
       let voiced = 0, own = 0;
       for (const [i, s] of sc.scenes.entries()) {
-        if (!s.userAudio) continue;
+        if (!s.userAudio || s.aiVoice) { if (s.aiVoice) { delete s.userAudio; } continue; }
         setStage("voice", "run", `Kendi sesin ${i + 1}/${sc.scenes.length}`);
         try { const buf = await s.userAudio.arrayBuffer(); s.audio = await new Promise((res, rej) => { const p = ac.decodeAudioData(buf, res, rej); if (p && p.then) p.then(res, rej); }); s.own = true; s.rate = cfg.deepen ? .93 : 1; s.audioDur = s.audio.duration / s.rate; own++; } catch (e) { job.voiceErr = "Kayıt çözülemedi: " + e.message; }
       }
@@ -150,7 +178,7 @@ const Producer = (() => {
         for (const [i, s] of sc.scenes.entries()) {
           if (s.audio) continue; if (job.cancel) throw new Error("Kullanıcı iptal etti");
           setStage("voice", "run", `Yapay zekâ sesi ${i + 1}/${sc.scenes.length}`);
-          try { const blob = await API.voice(s.text, cfg.voice); const buf = await blob.arrayBuffer(); s.audio = await new Promise((res, rej) => { const p = ac.decodeAudioData(buf, res, rej); if (p && p.then) p.then(res, rej); }); s.audioDur = s.audio.duration; voiced++; }
+          try { const blob = await Assets.voice(s, cfg.voice); const buf = await blob.arrayBuffer(); s.audio = await new Promise((res, rej) => { const p = ac.decodeAudioData(buf, res, rej); if (p && p.then) p.then(res, rej); }); s.audioDur = s.audio.duration; voiced++; }
           catch (e) { errMsg = e.message; if (/kota|görünmüyor/.test(errMsg)) break; }
         }
         setStage("voice", (voiced || own) ? "done" : "skip", (voiced || own) ? [own ? `Kendi sesin · ${own}` : "", voiced ? `Gemini sesi · ${voiced}` : ""].filter(Boolean).join(" + ") + ` / ${sc.scenes.length} sahne` : "Seslendirme yapılamadı: " + errMsg.slice(0, 90));
@@ -234,7 +262,7 @@ const Producer = (() => {
     return { stop: () => { stop = true; try { speechSynthesis.cancel(); } catch { } if (aud) aud.pause(); }, total: pl.total };
   }
 
-  return { start, get job() { return job; }, on: (f) => { subs.add(f); return () => subs.delete(f); }, cancel: () => { if (job) job.cancel = true; }, clear: () => { if (job && job.status !== "running") { job = null; emit(); } }, livePreview, templateScript, plan, dims, pickMime, STAGES };
+  return { prepare, Assets, start, get job() { return job; }, on: (f) => { subs.add(f); return () => subs.delete(f); }, cancel: () => { if (job) job.cancel = true; }, clear: () => { if (job && job.status !== "running") { job = null; emit(); } }, livePreview, templateScript, plan, dims, pickMime, STAGES };
 })();
 
 function findTopics(q) {
