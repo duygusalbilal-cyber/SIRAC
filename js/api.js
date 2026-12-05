@@ -173,5 +173,33 @@ Bağlam:\n${context}`;
     try { return await j(s.workerUrl.replace(/\/$/, "") + "/health"); } catch (e) { return { error: e.message }; }
   }
 
-  return { ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
+  /* Hesabın erişebildiği tüm Gemini modellerini tek tek dener */
+  async function scanModels(onRow) {
+    const s = Store.settings(); const H = { "x-goog-api-key": s.geminiKey };
+    let names = [];
+    try {
+      let tok = "";
+      do { const L = await j(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200${tok ? "&pageToken=" + tok : ""}`, { headers: H }); (L.models || []).forEach(m => { if ((m.supportedGenerationMethods || []).includes("generateContent")) names.push(m.name.replace("models/", "")); }); tok = L.nextPageToken || ""; } while (tok);
+    } catch (e) { throw new Error("Model listesi alınamadı: " + e.message.slice(0, 160)); }
+    names = names.filter(n => /^gemini|^gemma/.test(n) && !/(image|tts|audio|live|embedding|aqa|robotics|computer-use)/.test(n));
+    const rank = (n) => (/flash-lite/.test(n) ? 0 : /flash/.test(n) ? 1 : /^gemma/.test(n) ? 3 : 2) * 100 - (parseFloat(n.replace(/^\D+/, "")) || 0);
+    names.sort((a, b) => rank(a) - rank(b));
+    const out = [];
+    for (const n of names) {
+      onRow && onRow({ model: n, st: "run" });
+      let row;
+      try {
+        const r = await j(`https://generativelanguage.googleapis.com/v1beta/models/${n}:generateContent`, { method: "POST", headers: { "Content-Type": "application/json", ...H }, body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Sadece 'tamam' yaz." }] }], generationConfig: { maxOutputTokens: 20 } }) });
+        row = { model: n, st: "ok", note: ((r.candidates?.[0]?.content?.parts || [])[0]?.text || "cevap verdi").trim().slice(0, 30) };
+      } catch (e) {
+        const m = e.message; const code = (m.match(/HTTP (\d+)/) || [])[1];
+        row = { model: n, st: "err", note: code === "429" ? (/limit: ?0\b/.test(m) ? "Ücretsiz kota yok (0)" : "Kota dolu") : code === "404" ? "Erişim yok / kapatılmış" : code === "403" ? "İzin yok" : code === "400" ? "Desteklenmiyor" : "Hata " + (code || "") };
+      }
+      out.push(row); onRow && onRow(row);
+      await new Promise(r => setTimeout(r, 350));
+    }
+    return out;
+  }
+
+  return { scanModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
 })();

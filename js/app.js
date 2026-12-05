@@ -486,6 +486,8 @@
         <div id="wF"><div class="field"><label>SİRÂC Worker adresi</label><input id="wu" value="${esc(s.workerUrl)}" placeholder="https://sirac-worker.<hesap>.workers.dev"></div><div style="font-size:12px;color:var(--dim);margin-top:6px">API anahtarları (LLM, ElevenLabs, görsel) Worker'da gizli kalır; uygulama koduna girmez. Kurulum: depo içindeki <b>worker/</b> klasörü ve KURULUM.md.</div></div>
         <div id="gF"><div class="field"><label>Gemini API anahtarı</label><div style="display:flex;gap:8px"><input id="gk" type="text" class="secret" value="${esc(s.geminiKey)}" placeholder="AQ.… veya AIza…" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1"><button type="button" class="btn btn-ghost btn-sm" id="eye">Göster</button></div><div id="kchk" style="font-size:12px;margin-top:6px"></div></div><div class="field" style="margin-top:8px"><label>Model</label><input id="gm" value="${esc(s.geminiModel)}"></div><div style="font-size:12px;color:var(--warn);margin-top:6px">Anahtar yalnızca bu cihazın tarayıcısında saklanır, GitHub'daki koda girmez. Herkese açık kullanım için Worker'ı kullan.</div></div>
         <div style="display:flex;gap:10px"><button class="btn btn-gold" id="sv">Kaydet</button><button class="btn btn-ghost" id="ts">Bağlantıyı test et</button></div>
+        <button class="btn btn-line" id="scan">${ICON.spark} Tüm modelleri tara ve çalışanı seç</button>
+        <div id="scanOut"></div>
         <div id="tres" style="font-size:13px"></div>
         <hr class="g" style="margin:10px 0">
         <button class="btn btn-ghost" id="wipe">Önbelleği temizle</button>
@@ -497,6 +499,22 @@
     $("#eye").onclick = () => { const i = $("#gk"); i.classList.toggle("secret"); $("#eye").textContent = i.classList.contains("secret") ? "Göster" : "Gizle"; };
     const save = () => { Store.saveSettings({ ...Store.settings(), aiProvider: prov, workerUrl: $("#wu").value.trim(), geminiKey: $("#gk").value.replace(/\s+/g, ""), geminiModel: $("#gm").value.trim() || "gemini-3.5-flash-lite" }); };
     $("#sv").onclick = () => { save(); toast("Kaydedildi"); render(); };
+    $("#scan").onclick = async () => {
+      save(); if (!Store.settings().geminiKey) return toast("Önce anahtarı yapıştır");
+      const out = $("#scanOut"), b = $("#scan"); b.disabled = true; b.textContent = "Modeller deneniyor…";
+      out.innerHTML = `<div class="box" style="margin:0"><h3>Model taraması</h3><div id="rows"></div><div id="sum" style="margin-top:8px;font-size:13px"></div></div>`;
+      const rows = {}; const rowsEl = $("#rows");
+      const paint = (r) => { let el = rows[r.model]; if (!el) { el = rows[r.model] = document.createElement("div"); el.className = "kv"; rowsEl.appendChild(el); }
+        el.innerHTML = `<span style="font-family:monospace;font-size:12.5px;color:var(--text)">${esc(r.model)}</span><span>${r.st === "run" ? '<span class="pill">deneniyor…</span>' : r.st === "ok" ? `<span class="pill ok">✓ Çalışıyor</span>` : `<span class="pill" style="color:var(--err)">✗ ${esc(r.note)}</span>`}</span>`;
+        if (r.st === "ok") el.style.cursor = "pointer", el.onclick = () => { $("#gm").value = r.model; save(); toast(r.model + " seçildi"); }; };
+      try {
+        const res = await API.scanModels(paint);
+        const ok = res.filter(r => r.st === "ok");
+        if (ok.length) { $("#gm").value = ok[0].model; save(); $("#sum").innerHTML = `<span style="color:var(--ok)">✓ ${ok.length}/${res.length} model çalışıyor. <b>${esc(ok[0].model)}</b> otomatik seçildi ve kaydedildi.</span> Başka birini seçmek için satırına dokun.`; }
+        else $("#sum").innerHTML = `<span style="color:var(--err)">✗ ${res.length} modelin hiçbiri cevap vermedi.</span> ${res.some(r => /kota yok/.test(r.note)) ? "Google bu hesaba ücretsiz kota tanımıyor: AI Studio → 'Faturalandırmayı ayarla' gerekiyor." : "Birkaç dakika sonra yeniden tara."}`;
+      } catch (e) { $("#sum").innerHTML = `<span style="color:var(--err)">✗ ${esc(e.message)}</span>`; }
+      b.disabled = false; b.innerHTML = `${ICON.spark} Tüm modelleri yeniden tara`;
+    };
     $("#ts").onclick = async () => { save(); const o = $("#tres"); o.textContent = "Test ediliyor…"; try { const r = await API.ask("Tek cümleyle: Fatiha suresi kaç ayettir?", "kisa", ""); o.innerHTML = `<span style="color:var(--ok)">✓ SİRÂC AI çalışıyor:</span> ${esc(r.text.slice(0, 200))}`; } catch (e) { o.innerHTML = `<span style="color:var(--err)">✗ ${esc(e.message)}</span>`; } if (API.workerReady()) { const h = await API.workerHealth(); o.innerHTML += `<br>Worker: ${esc(JSON.stringify(h))}`; } };
     $("#wipe").onclick = () => { Object.keys(localStorage).filter(k => k.startsWith("sirac.v1.c.")).forEach(k => localStorage.removeItem(k)); toast("Önbellek temizlendi"); };
     API.ayat("1:1", 1).then(() => $("#s1").innerHTML = '<span class="pill ok">Çalışıyor</span>').catch(() => $("#s1").innerHTML = '<span class="pill">Ulaşılamadı</span>');
