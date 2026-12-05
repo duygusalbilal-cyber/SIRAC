@@ -404,19 +404,21 @@
       const rec = new MediaRecorder(stream); const parts = []; rec.ondataavailable = e => e.data.size && parts.push(e.data);
       const t0 = Date.now(); const tick = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); $("#rt", ov).textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; }, 250);
       let cancelled = false;
-      const done = new Promise(r => rec.onstop = r); rec.start(500);
+      const done = new Promise(r => rec.onstop = r); rec.start();
       $("#rc", ov).onclick = () => { cancelled = true; rec.stop(); };
       $("#rd", ov).onclick = () => rec.stop();
       await done; clearInterval(tick); stream.getTracks().forEach(t => t.stop()); ov.remove();
       if (cancelled) return;
-      await applyFull(new Blob(parts, { type: rec.mimeType || "audio/mp4" }));
+      await applyFull(new Blob(parts, { type: rec.mimeType || "audio/mp4" }), (Date.now() - t0) / 1000);
     }
-    async function applyFull(blob) {
+    async function applyFull(blob, expectSec = 0) {
       const list = edited.scenes.filter(s => s.text.trim());
       toast("Kayıt sahnelere bölünüyor…", 4000);
       try {
         const ac2 = new (window.AudioContext || window.webkitAudioContext)();
         const buf = await new Promise((res, rej) => { blob.arrayBuffer().then(ab => { const p = ac2.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); }, rej); });
+        if (expectSec > 3 && buf.duration < expectSec * 0.6) throw new Error(`kayıt eksik okundu (${buf.duration.toFixed(1)} / ${expectSec.toFixed(0)} sn). Lütfen tekrar kaydet`);
+        if (buf.duration < 1.5) throw new Error("kayıt çok kısa");
         const sr = buf.sampleRate, data = buf.getChannelData(0), N = data.length;
         // 20 ms enerji penceresi
         const win = Math.round(sr * 0.02), E = new Float32Array(Math.ceil(N / win));
@@ -443,7 +445,8 @@
           for (let i = 0; i < n; i++) { const x = Math.max(-1, Math.min(1, f32[i])); v2.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true); } return new Blob([ab], { type: "audio/wav" }); };
         list.forEach((s, k) => { const a = cuts[k] * win, b = Math.min(N, cuts[k + 1] * win); const seg = data.slice(a, b); const fade = Math.min(seg.length >> 1, Math.round(sr * 0.015)); for (let i = 0; i < fade; i++) { seg[i] *= i / fade; seg[seg.length - 1 - i] *= i / fade; } s.userAudio = toWav(seg); s.userDur = seg.length / sr; delete s.aiVoice; });
         ac2.close?.();
-        drawEditor(); toast(`✓ Sesin ${list.length} sahneye bölündü (${(buf.duration).toFixed(0)} sn)`); $("#scriptBox")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        const tiny = list.filter(s => s.userDur < 0.8).length;
+        drawEditor(); toast(tiny ? `⚠ ${tiny} sahne çok kısa kaldı; o sahneleri ayrıca "Yeniden kaydet" ile düzeltebilirsin` : `✓ Sesin ${list.length} sahneye bölündü (${(buf.duration).toFixed(0)} sn)`, 5000); $("#scriptBox")?.scrollIntoView({ behavior: "smooth", block: "start" });
       } catch (e) { toast("Kayıt işlenemedi: " + e.message, 5000); }
     }
     function drawEditor() {
