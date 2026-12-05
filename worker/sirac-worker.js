@@ -33,7 +33,7 @@ export default {
     const url = new URL(req.url);
     const ip = req.headers.get("CF-Connecting-IP") || "x";
 
-    if (url.pathname === "/health") return json({ ok: true, ai: !!env.GEMINI_API_KEY, tts: !!(env.ELEVENLABS_API_KEY && env.ELEVENLABS_VOICE_ID), image: !!env.OPENAI_API_KEY });
+    if (url.pathname === "/health") return json({ ok: true, ai: !!env.GEMINI_API_KEY, tts: !!(env.ELEVENLABS_API_KEY && env.ELEVENLABS_VOICE_ID), image: !!(env.OPENAI_API_KEY || env.AI) });
     if (req.method !== "POST") return json({ error: "not found" }, 404);
     if (limited(ip, url.pathname === "/ai" ? 20 : 60)) return json({ error: "Çok fazla istek, biraz bekleyin." }, 429);
 
@@ -62,8 +62,13 @@ export default {
         if (!r.ok) return json({ error: "ElevenLabs: " + (await r.text()).slice(0, 300) }, 502);
         return new Response(r.body, { headers: { ...cors, "Content-Type": "audio/mpeg" } });
       }
+      if (url.pathname === "/image" && !env.OPENAI_API_KEY && env.AI) {
+        // Cloudflare Workers AI — ücretsiz günlük kota ile FLUX.1 schnell
+        const out = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt: String(body.prompt || "").slice(0, 2000), steps: 6 });
+        return json({ b64: out.image });
+      }
       if (url.pathname === "/image") {
-        if (!env.OPENAI_API_KEY) return json({ error: "OPENAI_API_KEY tanımlı değil" }, 501);
+        if (!env.OPENAI_API_KEY) return json({ error: "Görsel servisi tanımlı değil (AI binding veya OPENAI_API_KEY)" }, 501);
         const size = body.aspect === "16:9" ? "1536x1024" : "1024x1536";
         const r = await fetch("https://api.openai.com/v1/images/generations", { method: "POST", headers: { "Authorization": "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ model: env.IMAGE_MODEL || "gpt-image-1", prompt: String(body.prompt || "").slice(0, 2000), size, n: 1 }) });
         const d = await r.json(); if (!r.ok) return json({ error: d.error?.message || "görsel hatası" }, 502);

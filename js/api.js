@@ -268,10 +268,35 @@ Bağlam:\n${context}`;
   /* Ortak: metni ses dosyasına çevir (Worker varsa ElevenLabs, yoksa Gemini) */
   async function voice(text, style) { if (workerReady()) return new Blob([await tts(text, style)], { type: "audio/mpeg" }); return geminiTTS(text, style); }
 
-  function imageReady() { const s = Store.settings(); return workerReady() || !!(s.aiProvider === "gemini" && s.geminiKey); }
+  /* ---------- Pollinations.ai: ücretsiz FLUX görselleri ---------- */
+  let lastPoll = 0;
+  async function pollImage(prompt, aspect) {
+    const s = Store.settings(); const key = (s.pollKey || "").trim();
+    const [w, h] = aspect === "16:9" ? [1280, 720] : [720, 1280];
+    const gap = key ? 2500 : 16000; const wait = lastPoll + gap - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    lastPoll = Date.now();
+    const p = encodeURIComponent(prompt.slice(0, 900)); const seed = Math.floor(Math.random() * 1e9);
+    const url = key ? `https://gen.pollinations.ai/image/${p}?width=${w}&height=${h}&model=flux&nologo=true&seed=${seed}&key=${encodeURIComponent(key)}`
+                    : `https://image.pollinations.ai/prompt/${p}?width=${w}&height=${h}&model=flux&nologo=true&seed=${seed}`;
+    let lastErr;
+    for (let i = 0; i < 3; i++) {
+      try {
+        const r = await fetch(url);
+        if (r.status === 429) { lastErr = new Error("HTTP 429"); await new Promise(res => setTimeout(res, 16000)); continue; }
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const b = await r.blob(); if (!/^image\//.test(b.type) || b.size < 5000) throw new Error("geçersiz görsel");
+        Store.track("images"); lastPoll = Date.now();
+        return URL.createObjectURL(b);
+      } catch (e) { lastErr = e; if (/Failed to fetch|NetworkError|Load failed/i.test(e.message)) break; await new Promise(res => setTimeout(res, 4000)); }
+    }
+    throw new Error(/429/.test(lastErr?.message) ? "Pollinations yoğun, biraz sonra dene" : "Pollinations görseli alınamadı: " + (lastErr?.message || ""));
+  }
+  function imgProvider() { const s = Store.settings(); return s.imageProvider || "pollinations"; }
+  function imageReady() { const s = Store.settings(); const p = imgProvider(); return p === "pollinations" || (p === "gemini" && (workerReady() || !!(s.aiProvider === "gemini" && s.geminiKey))); }
 
   async function image(prompt, aspect) {
     const s = Store.settings();
+    if (imgProvider() === "pollinations") return pollImage(prompt, aspect);
     if (!workerReady()) return geminiImage(prompt, aspect);
     Store.track("images");
     const r = await j(s.workerUrl.replace(/\/$/, "") + "/image", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt, aspect }) });
@@ -311,5 +336,5 @@ Bağlam:\n${context}`;
     return out;
   }
 
-  return { voice, ttsReady, geminiTTSModels, scanModels, scenePrompt, imageReady, geminiImageModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
+  return { imgProvider, voice, ttsReady, geminiTTSModels, scanModels, scenePrompt, imageReady, geminiImageModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
 })();

@@ -28,7 +28,7 @@ const Store = (() => {
     get, set, upd,
     settings: () => get("settings", { aiProvider: "none", geminiKey: "", geminiModel: "gemini-3.5-flash-lite", workerUrl: "", elevenVoice: "", voiceStyle: "kalin", format: "9:16", quality: "720", music: true, subs: true }),
     saveSettings: (s) => set("settings", s),
-    migrate: () => { const s = get("settings", null); if (s && (!s.geminiModel || /^gemini-(1\.|2\.)/.test(s.geminiModel))) { s.geminiModel = "gemini-3.5-flash-lite"; set("settings", s); } },
+    migrate: () => { const s0 = get("settings", null); if (s0 && !s0.imageProvider && !get("migr.img", false)) { set("coverBlockedUntil", 0); set("migr.img", true); } const s = get("settings", null); if (s && (!s.geminiModel || /^gemini-(1\.|2\.)/.test(s.geminiModel))) { s.geminiModel = "gemini-3.5-flash-lite"; set("settings", s); } },
     profile: () => get("profile", null),
     // favoriler / geçmiş
     isFav: (id) => get("favs", []).includes(id),

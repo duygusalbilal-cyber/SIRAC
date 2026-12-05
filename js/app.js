@@ -359,7 +359,7 @@
         <div class="field"><label>Anlatıcı sesi</label><div class="seg" id="voice"><button data-v="kalin">Kalın</button><button data-v="sakin">Sakin</button><button data-v="belgesel">Belgesel</button><button data-v="duygusal">Duygusal</button></div>
           <div style="font-size:11.5px;margin-top:5px;color:${API.ttsReady() ? "var(--ok)" : "var(--warn)"}">${API.workerReady() ? "ElevenLabs Worker bağlı — ses videoya gömülür." : API.ttsReady() ? "Gemini yapay zekâ anlatıcısı videoya gömülür (kalın: Algenib, belgesel: Charon, sakin: Iapetus, duygusal: Enceladus). Kendi sesini kaydettiğin sahnelerde senin sesin kullanılır." : "Kendi sesini her sahneye kaydedebilirsin (senaryo editöründe). ElevenLabs bağlanırsa kayıt yapmadığın sahneleri o seslendirir. <a href='#/ayarlar'>Bağla</a>"}</div></div>
         <div class="chips"><button class="chip ${cfg.music ? "on" : ""}" data-tg="music">Müzik</button><button class="chip ${cfg.subs ? "on" : ""}" data-tg="subs">Altyazıyı göm</button>${API.imageReady() ? `<button class="chip on" data-tg="aiImages">Gerçekçi AI görseller</button>` : ""}<button class="chip on" data-tg="deepen">Sesimi kalınlaştır</button><button class="chip" data-tg="monitor">Render sırasında dinle</button></div>
-        ${API.imageReady() ? `<div style="font-size:12px;color:var(--dim);margin-top:-4px">Gerçekçi AI görseller: her sahne için Gemini'ye fotoğraf kalitesinde görsel ürettirilir (yüz, peygamber ve ilahi tasvir yasak). Kota yoksa prosedürel sahnelere düşer. <a href="#/ayarlar">Görsel testini yap</a></div>` : ""}
+        ${API.imageReady() ? `<div style="font-size:12px;color:var(--dim);margin-top:-4px">Gerçekçi AI görseller: her sahne için ${API.imgProvider() === "pollinations" ? "Pollinations (ücretsiz FLUX; sahne başına ~15 sn)" : "Gemini"} ile fotoğraf kalitesinde görsel üretilir (yüz, peygamber ve ilahi tasvir yasak). Kota yoksa prosedürel sahnelere düşer. <a href="#/ayarlar">Görsel testini yap</a></div>` : ""}
         <div id="scriptBox"></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-ghost" id="mkScript">${ICON.list} Senaryoyu hazırla / düzenle</button><button class="btn btn-gold" id="start" ${job && job.status === "running" ? "disabled" : ""}>${ICON.film} Videoyu üret</button></div>
         <div style="font-size:12px;color:var(--dim)">Çıktı: ${mime == null ? "<b style='color:var(--err)'>Bu tarayıcı video kaydını desteklemiyor</b>" : (mime.includes("mp4") ? "MP4 (H.264)" : "WebM — bu tarayıcı MP4 kaydı desteklemiyor; iPhone Safari MP4 verir")} · Render gerçek zamanlıdır: 90 sn'lik video ≈ 90 sn sürer.</div>
@@ -558,6 +558,8 @@
         <div id="scanOut"></div>
         <button class="btn btn-ghost" id="ttsTest">Yapay zekâ anlatıcı sesini dinle</button>
         <div id="ttsOut"></div>
+        <div class="field"><label>Gerçekçi görsel kaynağı</label><div class="seg" id="iprov"><button data-v="pollinations">Pollinations (ücretsiz)</button><button data-v="gemini">Gemini (ücretli)</button></div>
+          <div id="pkF" style="margin-top:8px"><input id="pk" class="secret" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pollinations anahtarı (isteğe bağlı)" value="${esc(s.pollKey || "")}"><div style="font-size:12px;color:var(--dim);margin-top:5px">Anahtarsız: ücretsiz, yaklaşık 15 sn'de 1 görsel. enter.pollinations.ai'den ücretsiz anahtar alırsan daha hızlı olur.</div></div></div>
         <button class="btn btn-ghost" id="imgTest">Gerçekçi görsel üretimini test et</button>
         <div id="imgOut"></div>
         <div id="tres" style="font-size:13px"></div>
@@ -570,7 +572,9 @@
     const kchk = () => { const k = $("#gk").value.replace(/\s+/g, ""); const el = $("#kchk"); if (!k) { el.textContent = ""; return; } const ok = /^AIza[\w-]{35}$/.test(k) || /^AQ\.[\w.-]{20,}$/.test(k); el.innerHTML = ok ? `<span style="color:var(--ok)">✓ Biçim doğru (${k.startsWith("AQ.") ? "yeni AQ. anahtar" : "AIza anahtar"}, ${k.length} karakter, …${esc(k.slice(-4))})</span>` : `<span style="color:var(--warn)">⚠ Beklenmeyen biçim (${k.length} karakter, başı "${esc(k.slice(0, 3))}…"). Gemini anahtarları "AQ." ya da "AIza" ile başlar. Yine de kaydedip test edebilirsin.</span>`; };
     $("#gk").addEventListener("input", kchk); kchk();
     $("#eye").onclick = () => { const i = $("#gk"); i.classList.toggle("secret"); $("#eye").textContent = i.classList.contains("secret") ? "Göster" : "Gizle"; };
-    const save = () => { Store.saveSettings({ ...Store.settings(), aiProvider: prov, workerUrl: $("#wu").value.trim(), geminiKey: $("#gk").value.replace(/\s+/g, ""), geminiModel: $("#gm").value.trim() || "gemini-3.5-flash-lite" }); };
+    let iprov = API.imgProvider(); const isw = () => { $$("#iprov button").forEach(b => b.classList.toggle("on", b.dataset.v === iprov)); $("#pkF").style.display = iprov === "pollinations" ? "" : "none"; };
+    $$("#iprov button").forEach(b => b.onclick = () => { iprov = b.dataset.v; isw(); save(); Store.set("coverBlockedUntil", 0); toast(iprov === "pollinations" ? "Ücretsiz Pollinations seçildi" : "Gemini görsel seçildi"); }); isw();
+    const save = () => { Store.saveSettings({ ...Store.settings(), imageProvider: iprov, pollKey: ($("#pk")?.value || "").trim(), aiProvider: prov, workerUrl: $("#wu").value.trim(), geminiKey: $("#gk").value.replace(/\s+/g, ""), geminiModel: $("#gm").value.trim() || "gemini-3.5-flash-lite" }); };
     $("#sv").onclick = () => { save(); toast("Kaydedildi"); render(); };
     $("#scan").onclick = async () => {
       save(); if (!Store.settings().geminiKey) return toast("Önce anahtarı yapıştır");
@@ -595,11 +599,11 @@
       b.disabled = false;
     };
     $("#imgTest").onclick = async () => {
-      save(); const o = $("#imgOut"), b = $("#imgTest"); b.disabled = true; o.innerHTML = `<div class="box" style="margin:0"><div class="skel"></div><div style="font-size:12.5px;color:var(--dim)">Görsel üretiliyor (10-30 sn)…</div></div>`;
+      save(); const o = $("#imgOut"), b = $("#imgTest"); b.disabled = true; o.innerHTML = `<div class="box" style="margin:0"><div class="skel"></div><div style="font-size:12.5px;color:var(--dim)">Görsel üretiliyor (10-40 sn)…</div></div>`;
       try {
-        const ms = await API.geminiImageModels();
+        const ms = API.imgProvider() === "pollinations" ? [] : await API.geminiImageModels();
         const url = await API.image(API.scenePrompt({ scene: "magara", text: "Gençler mağaraya sığındı" }, "9:16"), "9:16");
-        o.innerHTML = `<div class="box" style="margin:0"><h3>✓ Görsel üretimi çalışıyor</h3><img src="${url}" style="width:100%;max-width:280px;border-radius:12px;margin:0 auto"><div style="font-size:12px;color:var(--dim);margin-top:8px">Model: ${esc(Store.settings().imageModel || "")} · Bulunan görsel modelleri: ${ms.map(m => esc(m.n)).join(", ")}</div></div>`;
+        o.innerHTML = `<div class="box" style="margin:0"><h3>✓ Görsel üretimi çalışıyor</h3><img src="${url}" style="width:100%;max-width:280px;border-radius:12px;margin:0 auto"><div style="font-size:12px;color:var(--dim);margin-top:8px">${API.imgProvider() === "pollinations" ? "Kaynak: Pollinations.ai (FLUX, ücretsiz)" : "Model: " + esc(Store.settings().imageModel || "") + " · Bulunan görsel modelleri: " + ms.map(m => esc(m.n)).join(", ")}</div></div>`;
       } catch (e) { o.innerHTML = `<div class="notice" style="margin:0">✗ ${esc(e.message)}</div>`; }
       b.disabled = false;
     };
