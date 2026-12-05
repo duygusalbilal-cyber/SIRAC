@@ -559,7 +559,7 @@
         <button class="btn btn-ghost" id="ttsTest">Yapay zekâ anlatıcı sesini dinle</button>
         <div id="ttsOut"></div>
         <div class="field"><label>Gerçekçi görsel kaynağı</label><div class="seg" id="iprov"><button data-v="pollinations">Pollinations (ücretsiz)</button><button data-v="gemini">Gemini (ücretli)</button></div>
-          <div id="pkF" style="margin-top:8px"><input id="pk" class="secret" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pollinations anahtarı (isteğe bağlı)" value="${esc(s.pollKey || "")}"><div style="font-size:12px;color:var(--dim);margin-top:5px">Anahtarsız: ücretsiz, yaklaşık 15 sn'de 1 görsel. enter.pollinations.ai'den ücretsiz anahtar alırsan daha hızlı olur.</div></div></div>
+          <div id="pkF" style="margin-top:8px"><input id="pk" class="secret" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pollinations anahtarı (isteğe bağlı)" value="${esc(s.pollKey || "")}"><div id="pkSaved" style="font-size:12.5px;color:var(--ok);margin-top:5px">${s.pollKey ? "✓ Anahtar kayıtlı" : ""}</div><div style="font-size:12px;color:var(--dim);margin-top:5px">Anahtarsız: ücretsiz, yaklaşık 15 sn'de 1 görsel. enter.pollinations.ai'den ücretsiz anahtar alırsan daha hızlı olur.</div></div></div>
         <button class="btn btn-ghost" id="imgTest">Gerçekçi görsel üretimini test et</button>
         <div id="imgOut"></div>
         <div id="tres" style="font-size:13px"></div>
@@ -573,6 +573,7 @@
     $("#gk").addEventListener("input", kchk); kchk();
     $("#eye").onclick = () => { const i = $("#gk"); i.classList.toggle("secret"); $("#eye").textContent = i.classList.contains("secret") ? "Göster" : "Gizle"; };
     let iprov = API.imgProvider(); const isw = () => { $$("#iprov button").forEach(b => b.classList.toggle("on", b.dataset.v === iprov)); $("#pkF").style.display = iprov === "pollinations" ? "" : "none"; };
+    $("#pk").addEventListener("input", () => { Store.saveSettings({ ...Store.settings(), pollKey: $("#pk").value.trim() }); const n = $("#pkSaved"); if (n) { n.textContent = $("#pk").value.trim() ? "✓ Anahtar kaydedildi" : ""; } });
     $$("#iprov button").forEach(b => b.onclick = () => { iprov = b.dataset.v; isw(); save(); Store.set("coverBlockedUntil", 0); toast(iprov === "pollinations" ? "Ücretsiz Pollinations seçildi" : "Gemini görsel seçildi"); }); isw();
     const save = () => { Store.saveSettings({ ...Store.settings(), imageProvider: iprov, pollKey: ($("#pk")?.value || "").trim(), aiProvider: prov, workerUrl: $("#wu").value.trim(), geminiKey: $("#gk").value.replace(/\s+/g, ""), geminiModel: $("#gm").value.trim() || "gemini-3.5-flash-lite" }); };
     $("#sv").onclick = () => { save(); toast("Kaydedildi"); render(); };
