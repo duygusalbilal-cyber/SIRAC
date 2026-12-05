@@ -13,7 +13,7 @@ const API = (() => {
   const cacheSet = (k, v) => Store.set("c." + k, v);
   async function j(url, opt) {
     const r = await fetch(url, opt);
-    if (!r.ok) { let t = ""; try { t = await r.text(); } catch {} throw new Error(`HTTP ${r.status} ${t.slice(0, 200)}`); }
+    if (!r.ok) { let t = ""; try { t = await r.text(); } catch {} throw new Error(`HTTP ${r.status} ${t.slice(0, 3000)}`); }
     return r.json();
   }
 
@@ -213,7 +213,9 @@ Bağlam:\n${context}`;
       } catch (e) { last = e; if (/HTTP 401|API key/.test(e.message)) break; }
     }
     const msg = last?.message || "";
-    throw new Error(/HTTP 429/.test(msg) ? (/limit: ?0\b/.test(msg) ? "Görsel üretimi için ücretsiz kota yok (Google faturalandırma istiyor)" : "Görsel kotası dolu, biraz sonra dene") : "Görsel üretilemedi: " + msg.slice(0, 120));
+    const free0 = /limit: ?0\b|free_tier|FreeTier/i.test(msg) && /limit: ?0\b/.test(msg);
+    const wait = (msg.match(/retry in ([\d.]+)s/i) || [])[1];
+    throw new Error(/HTTP 429/.test(msg) ? (free0 ? "Görsel üretimi bu hesapta ücretsiz değil (Google ücretsiz görsel kotasını 0 veriyor) — faturalandırma gerekiyor" : `Görsel kotası dolu${wait ? ", " + Math.ceil(wait) + " sn sonra" : ", biraz sonra"} tekrar dene`) : "Görsel üretilemedi: " + msg.slice(0, 160));
   }
   /* ---------- Gemini ile doğal Türkçe seslendirme ---------- */
   const TTS_VOICES = { kalin: "Algenib", belgesel: "Charon", sakin: "Iapetus", duygusal: "Enceladus" };
