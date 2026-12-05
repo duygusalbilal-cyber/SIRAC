@@ -109,7 +109,7 @@
   const route = (re, fn) => routes.push([re, fn]);
   async function render() {
     cleanup.forEach(f => { try { f(); } catch { } }); cleanup = [];
-    try { speechSynthesis?.cancel(); } catch { }
+    try { speechSynthesis?.cancel(); } catch { } if (curAudio) { curAudio.pause(); curAudio = null; }
     const hash = location.hash.slice(1) || "/"; const [path, qs] = hash.split("?"); const q = new URLSearchParams(qs || "");
     for (const [re, fn] of routes) { const m = path.match(re); if (m) { app.innerHTML = ""; const v = document.createElement("div"); v.className = "view"; app.appendChild(v); window.scrollTo(0, 0); await fn(v, m, q); paintThumbs(); break; } }
     const tab = path.split("/")[1] || "home"; const map = { "": "home", kesfet: "kesfet", kategori: "kesfet", konu: "kesfet", sor: "sor", studyo: "studyo", uretim: "studyo", profil: "profil", ayarlar: "profil", yonetici: "profil", izle: "studyo", ara: "home", bildirimler: "profil" };
@@ -126,7 +126,18 @@
     bg.addEventListener("click", e => { if (e.target === bg || e.target.closest("[data-close]")) bg.remove(); });
     document.body.appendChild(bg); onMount && onMount(bg.firstElementChild, () => bg.remove()); return () => bg.remove();
   }
-  function speak(text) { if (!("speechSynthesis" in window)) return toast("Bu cihaz sesli okumayı desteklemiyor"); speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = "tr-TR"; const v = speechSynthesis.getVoices().find(v => /^tr/i.test(v.lang)); if (v) u.voice = v; u.pitch = .65; u.rate = .92; speechSynthesis.speak(u); toast("Cihaz sesiyle okunuyor"); }
+  let curAudio = null; const voiceCache = new Map();
+  function deviceSpeak(text) { if (!("speechSynthesis" in window)) return toast("Bu cihaz sesli okumayı desteklemiyor"); speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = "tr-TR"; const v = speechSynthesis.getVoices().find(v => /^tr/i.test(v.lang)); if (v) u.voice = v; u.rate = .95; speechSynthesis.speak(u); }
+  async function speak(text) {
+    try { speechSynthesis?.cancel(); } catch { } if (curAudio) { const was = curAudio; curAudio.pause(); curAudio = null; if (was._text === text) return; }
+    text = String(text).slice(0, 1800);
+    if (API.ttsReady()) {
+      toast("Anlatıcı sesi hazırlanıyor…", 6000);
+      try { let url = voiceCache.get(text); if (!url) { url = URL.createObjectURL(await API.voice(text, Store.settings().voiceStyle || "kalin")); voiceCache.set(text, url); } const a = new Audio(url); a._text = text; curAudio = a; await a.play(); toast("Yapay zekâ anlatıcı okuyor · tekrar dokun: durdur"); return; }
+      catch (e) { toast(e.message + " — cihaz sesine geçildi", 4000); }
+    }
+    deviceSpeak(text);
+  }
   async function shareText(title, text) { try { if (navigator.share) await navigator.share({ title, text: text + "\n\n— SİRÂC · Bilginin ışığı, hakikatin sesi." }); else { await navigator.clipboard.writeText(text); toast("Panoya kopyalandı"); } } catch { } }
 
   /* ================= ANA SAYFA ================= */
@@ -346,7 +357,7 @@
         <div class="field"><label>Format</label><div class="seg" id="fmt"><button data-v="9:16">9:16 Dikey</button><button data-v="16:9">16:9 Yatay</button></div></div>
         <div class="field"><label>Kalite</label><div class="seg" id="qual"><button data-v="720">720p</button><button data-v="1080">1080p</button><button data-v="4k" disabled title="Tarayıcıda desteklenmiyor" style="opacity:.4">4K</button></div><div style="font-size:11.5px;color:var(--dim);margin-top:5px">4K: tarayıcı içi gerçek zamanlı kayıtta desteklenmiyor; en yüksek 1080p. Sunucu tarafı FFmpeg render ile mümkün (KURULUM.md).</div></div>
         <div class="field"><label>Anlatıcı sesi</label><div class="seg" id="voice"><button data-v="kalin">Kalın</button><button data-v="sakin">Sakin</button><button data-v="belgesel">Belgesel</button><button data-v="duygusal">Duygusal</button></div>
-          <div style="font-size:11.5px;margin-top:5px;color:${API.workerReady() ? "var(--ok)" : "var(--warn)"}">${API.workerReady() ? "ElevenLabs Worker bağlı — ses videoya gömülür." : "Kendi sesini her sahneye kaydedebilirsin (senaryo editöründe). ElevenLabs bağlanırsa kayıt yapmadığın sahneleri o seslendirir. <a href='#/ayarlar'>Bağla</a>"}</div></div>
+          <div style="font-size:11.5px;margin-top:5px;color:${API.ttsReady() ? "var(--ok)" : "var(--warn)"}">${API.workerReady() ? "ElevenLabs Worker bağlı — ses videoya gömülür." : API.ttsReady() ? "Gemini yapay zekâ anlatıcısı videoya gömülür (kalın: Algenib, belgesel: Charon, sakin: Iapetus, duygusal: Enceladus). Kendi sesini kaydettiğin sahnelerde senin sesin kullanılır." : "Kendi sesini her sahneye kaydedebilirsin (senaryo editöründe). ElevenLabs bağlanırsa kayıt yapmadığın sahneleri o seslendirir. <a href='#/ayarlar'>Bağla</a>"}</div></div>
         <div class="chips"><button class="chip ${cfg.music ? "on" : ""}" data-tg="music">Müzik</button><button class="chip ${cfg.subs ? "on" : ""}" data-tg="subs">Altyazıyı göm</button>${API.imageReady() ? `<button class="chip on" data-tg="aiImages">Gerçekçi AI görseller</button>` : ""}<button class="chip on" data-tg="deepen">Sesimi kalınlaştır</button><button class="chip" data-tg="monitor">Render sırasında dinle</button></div>
         ${API.imageReady() ? `<div style="font-size:12px;color:var(--dim);margin-top:-4px">Gerçekçi AI görseller: her sahne için Gemini'ye fotoğraf kalitesinde görsel ürettirilir (yüz, peygamber ve ilahi tasvir yasak). Kota yoksa prosedürel sahnelere düşer. <a href="#/ayarlar">Görsel testini yap</a></div>` : ""}
         <div id="scriptBox"></div>
@@ -545,6 +556,8 @@
         <div style="display:flex;gap:10px"><button class="btn btn-gold" id="sv">Kaydet</button><button class="btn btn-ghost" id="ts">Bağlantıyı test et</button></div>
         <button class="btn btn-line" id="scan">${ICON.spark} Tüm modelleri tara ve çalışanı seç</button>
         <div id="scanOut"></div>
+        <button class="btn btn-ghost" id="ttsTest">Yapay zekâ anlatıcı sesini dinle</button>
+        <div id="ttsOut"></div>
         <button class="btn btn-ghost" id="imgTest">Gerçekçi görsel üretimini test et</button>
         <div id="imgOut"></div>
         <div id="tres" style="font-size:13px"></div>
@@ -574,6 +587,12 @@
         else $("#sum").innerHTML = `<span style="color:var(--err)">✗ ${res.length} modelin hiçbiri cevap vermedi.</span> ${res.some(r => /kota yok/.test(r.note)) ? "Google bu hesaba ücretsiz kota tanımıyor: AI Studio → 'Faturalandırmayı ayarla' gerekiyor." : "Birkaç dakika sonra yeniden tara."}`;
       } catch (e) { $("#sum").innerHTML = `<span style="color:var(--err)">✗ ${esc(e.message)}</span>`; }
       b.disabled = false; b.innerHTML = `${ICON.spark} Tüm modelleri yeniden tara`;
+    };
+    $("#ttsTest").onclick = async () => {
+      save(); const o = $("#ttsOut"), b = $("#ttsTest"); b.disabled = true; o.innerHTML = `<div style="font-size:13px;color:var(--dim)">Ses üretiliyor…</div>`;
+      try { const ms = await API.geminiTTSModels(); const blob = await API.voice("Bir zamanlar, inançlarından vazgeçmek yerine, bilinmeyene doğru yol almayı seçen gençler vardı.", Store.settings().voiceStyle || "kalin"); const url = URL.createObjectURL(blob); o.innerHTML = `<div class="box" style="margin:0"><h3>✓ Anlatıcı sesi çalışıyor</h3><audio controls src="${url}" style="width:100%"></audio><div style="font-size:12px;color:var(--dim);margin-top:6px">Model: ${esc(Store.settings().ttsModel || "")} · Bulunan ses modelleri: ${ms.map(esc).join(", ") || "—"}</div></div>`; $("audio", o).play().catch(() => { }); }
+      catch (e) { o.innerHTML = `<div class="notice" style="margin:0">✗ ${esc(e.message)}</div>`; }
+      b.disabled = false;
     };
     $("#imgTest").onclick = async () => {
       save(); const o = $("#imgOut"), b = $("#imgTest"); b.disabled = true; o.innerHTML = `<div class="box" style="margin:0"><div class="skel"></div><div style="font-size:12.5px;color:var(--dim)">Görsel üretiliyor (10-30 sn)…</div></div>`;

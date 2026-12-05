@@ -215,6 +215,57 @@ Bağlam:\n${context}`;
     const msg = last?.message || "";
     throw new Error(/HTTP 429/.test(msg) ? (/limit: ?0\b/.test(msg) ? "Görsel üretimi için ücretsiz kota yok (Google faturalandırma istiyor)" : "Görsel kotası dolu, biraz sonra dene") : "Görsel üretilemedi: " + msg.slice(0, 120));
   }
+  /* ---------- Gemini ile doğal Türkçe seslendirme ---------- */
+  const TTS_VOICES = { kalin: "Algenib", belgesel: "Charon", sakin: "Iapetus", duygusal: "Enceladus" };
+  const TTS_STYLE = {
+    kalin: "Kalın, tok, derin ve güven veren bir erkek belgesel anlatıcısı gibi; ağır tempoda, önemli kelimelerde doğal vurgu yaparak, cümle aralarında kısa duraklamalarla oku",
+    belgesel: "Profesyonel bir belgesel anlatıcısı gibi; net, etkileyici ve ölçülü bir tonla oku",
+    sakin: "Sakin, yumuşak ve huzur veren bir erkek sesiyle, yavaş tempoda oku",
+    duygusal: "Duygulu ama ölçülü, içten bir erkek sesiyle, anlamlı duraklamalarla oku"
+  };
+  let ttsModels = null;
+  async function geminiTTSModels() {
+    if (ttsModels) return ttsModels;
+    const s = Store.settings(); let names = [];
+    try { let tok = ""; do { const L = await j(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200${tok ? "&pageToken=" + tok : ""}`, { headers: { "x-goog-api-key": s.geminiKey } }); (L.models || []).forEach(m => { if (/tts/i.test(m.name) && (m.supportedGenerationMethods || []).includes("generateContent")) names.push(m.name.replace("models/", "")); }); tok = L.nextPageToken || ""; } while (tok); } catch { }
+    const pref = s.ttsModel; names.sort((a, b) => (b === pref) - (a === pref) || (/flash/.test(b) - /flash/.test(a)) || (parseFloat(b.replace(/^\D+/, "")) - parseFloat(a.replace(/^\D+/, ""))));
+    ttsModels = names; return names;
+  }
+  function pcmToWav(b64, rate = 24000) {
+    const bin = atob(b64); const n = bin.length; const buf = new ArrayBuffer(44 + n); const v = new DataView(buf);
+    const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n, true);
+    const u8 = new Uint8Array(buf, 44); for (let i = 0; i < n; i++) u8[i] = bin.charCodeAt(i);
+    return new Blob([buf], { type: "audio/wav" });
+  }
+  function ttsReady() { const s = Store.settings(); return workerReady() || !!(s.aiProvider === "gemini" && s.geminiKey); }
+  async function geminiTTS(text, style = "kalin") {
+    const s = Store.settings(); const models = await geminiTTSModels();
+    if (!models.length) throw new Error("Bu anahtarla seslendirme modeli görünmüyor");
+    const body = { contents: [{ role: "user", parts: [{ text: `${TTS_STYLE[style] || TTS_STYLE.kalin}:\n\n${text}` }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICES[style] || TTS_VOICES.kalin } } } } };
+    let last;
+    for (const m of models.slice(0, 4)) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const r = await j(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": s.geminiKey }, body: JSON.stringify(body) });
+          const p = (r.candidates?.[0]?.content?.parts || []).find(x => x.inlineData || x.inline_data); const d = p?.inlineData || p?.inline_data;
+          if (!d?.data) throw new Error("ses dönmedi");
+          const rate = +((d.mimeType || "").match(/rate=(\d+)/) || [])[1] || 24000;
+          Store.saveSettings({ ...Store.settings(), ttsModel: m }); Store.track("tts_chars", text.length);
+          return /wav|mpeg|mp3|ogg/.test(d.mimeType || "") ? new Blob([Uint8Array.from(atob(d.data), c => c.charCodeAt(0))], { type: d.mimeType }) : pcmToWav(d.data, rate);
+        } catch (e) {
+          last = e; const wait = +((e.message.match(/retry in ([\d.]+)s/i) || [])[1] || 0);
+          if (/HTTP 429/.test(e.message) && !/limit: ?0\b/.test(e.message) && wait && wait < 65 && attempt < 2) { await new Promise(r => setTimeout(r, (wait + 1) * 1000)); continue; }
+          break;
+        }
+      }
+    }
+    const msg = last?.message || "";
+    throw new Error(/HTTP 429/.test(msg) ? (/limit: ?0\b/.test(msg) ? "Seslendirme için ücretsiz kota yok" : "Seslendirme kotası dolu, biraz sonra dene") : "Seslendirme başarısız: " + msg.slice(0, 120));
+  }
+  /* Ortak: metni ses dosyasına çevir (Worker varsa ElevenLabs, yoksa Gemini) */
+  async function voice(text, style) { if (workerReady()) return new Blob([await tts(text, style)], { type: "audio/mpeg" }); return geminiTTS(text, style); }
+
   function imageReady() { const s = Store.settings(); return workerReady() || !!(s.aiProvider === "gemini" && s.geminiKey); }
 
   async function image(prompt, aspect) {
@@ -258,5 +309,5 @@ Bağlam:\n${context}`;
     return out;
   }
 
-  return { scanModels, scenePrompt, imageReady, geminiImageModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
+  return { voice, ttsReady, geminiTTSModels, scanModels, scenePrompt, imageReady, geminiImageModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
 })();
