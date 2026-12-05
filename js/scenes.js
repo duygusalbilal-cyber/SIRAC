@@ -154,6 +154,7 @@ const Scenes = (() => {
     x.translate(W / 2, H / 2); x.scale(sc, sc);
     if (image) { // üretilmiş görsel varsa Ken Burns
       const r = Math.max(W / image.width, H / image.height) * 1.1; x.drawImage(image, -image.width * r / 2 + dx, -image.height * r / 2 + dy, image.width * r, image.height * r);
+      x.globalCompositeOperation = "soft-light"; x.fillStyle = "rgba(255,190,110,.18)"; x.fillRect(-W, -H, W * 2, H * 2); x.globalCompositeOperation = "source-over";
     } else {
       x.drawImage(L.bg, -BW / 2 + dx * .5, -BH / 2 + dy * .5);
       x.translate(-W / 2, -H / 2);

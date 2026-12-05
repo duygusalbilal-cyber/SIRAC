@@ -125,10 +125,15 @@ const Producer = (() => {
       // 4 görseller
       setStage("visuals", "run");
       const [W, H] = dims(cfg.format, cfg.quality);
-      if (API.workerReady() && cfg.aiImages) {
-        let ok = 0;
-        for (const [i, s] of sc.scenes.entries()) { setStage("visuals", "run", `${i + 1}/${sc.scenes.length}`); try { const url = await API.image(`${s.visual || s.text}. Cinematic, photorealistic, dramatic volumetric lighting, ${cfg.format === "16:9" ? "wide" : "vertical"} composition. No faces, no prophets, no depiction of God, no text.`, cfg.format); s.img = await new Promise((res, rej) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => res(im); im.onerror = rej; im.src = url; }); ok++; } catch { } }
-        setStage("visuals", "done", `${ok} üretilmiş görsel, ${sc.scenes.length - ok} prosedürel sahne`);
+      if (API.imageReady() && cfg.aiImages) {
+        let ok = 0, lastErr = "";
+        for (const [i, s] of sc.scenes.entries()) {
+          if (job.cancel) throw new Error("Kullanıcı iptal etti");
+          setStage("visuals", "run", `Gerçekçi görsel ${i + 1}/${sc.scenes.length}`);
+          try { const url = await API.image(API.scenePrompt(s, cfg.format), cfg.format); s.img = await new Promise((res, rej) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => res(im); im.onerror = rej; im.src = url; }); s.imgUrl = url; ok++; }
+          catch (e) { lastErr = e.message; if (/kota|faturalandırma|görünmüyor/.test(lastErr)) break; }
+        }
+        setStage("visuals", "done", ok ? `${ok} gerçekçi AI görsel${sc.scenes.length - ok ? ", " + (sc.scenes.length - ok) + " prosedürel" : ""}` : `AI görsel üretilemedi (${lastErr.slice(0, 70)}) — prosedürel sahneler`);
       } else setStage("visuals", "done", `${sc.scenes.length} prosedürel sinematik sahne`);
       // 5 ses
       setStage("voice", "run");

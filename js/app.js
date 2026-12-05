@@ -280,7 +280,7 @@
   route(/^\/studyo$/, async (v, m, q) => {
     const job = Producer.job; const s = Store.settings();
     const pre = q.get("konu") ? topicById(q.get("konu")) : null; const freeQ = q.get("q") || "";
-    const cfg = { format: s.format || "9:16", quality: s.quality || "720", music: s.music !== false, subs: s.subs !== false, aiImages: false, deepen: true, voice: s.voiceStyle || "kalin" };
+    const cfg = { format: s.format || "9:16", quality: s.quality || "720", music: s.music !== false, subs: s.subs !== false, aiImages: API.imageReady(), deepen: true, voice: s.voiceStyle || "kalin" };
     const mime = Producer.pickMime();
     v.innerHTML = `<div class="page-h"><h1>Video Stüdyosu</h1><p>Konuyu seç; SİRÂC araştırsın, senaryolaştırsın ve 1-2 dakikalık sinematik videoya dönüştürsün.</p></div>
       ${job && job.status === "running" ? `<div class="notice info">Şu an "${esc(job.title)}" üretiliyor. <a href="#/uretim">Üretim ekranına git →</a></div>` : ""}
@@ -291,7 +291,8 @@
         <div class="field"><label>Kalite</label><div class="seg" id="qual"><button data-v="720">720p</button><button data-v="1080">1080p</button><button data-v="4k" disabled title="Tarayıcıda desteklenmiyor" style="opacity:.4">4K</button></div><div style="font-size:11.5px;color:var(--dim);margin-top:5px">4K: tarayıcı içi gerçek zamanlı kayıtta desteklenmiyor; en yüksek 1080p. Sunucu tarafı FFmpeg render ile mümkün (KURULUM.md).</div></div>
         <div class="field"><label>Anlatıcı sesi</label><div class="seg" id="voice"><button data-v="kalin">Kalın</button><button data-v="sakin">Sakin</button><button data-v="belgesel">Belgesel</button><button data-v="duygusal">Duygusal</button></div>
           <div style="font-size:11.5px;margin-top:5px;color:${API.workerReady() ? "var(--ok)" : "var(--warn)"}">${API.workerReady() ? "ElevenLabs Worker bağlı — ses videoya gömülür." : "Kendi sesini her sahneye kaydedebilirsin (senaryo editöründe). ElevenLabs bağlanırsa kayıt yapmadığın sahneleri o seslendirir. <a href='#/ayarlar'>Bağla</a>"}</div></div>
-        <div class="chips"><button class="chip ${cfg.music ? "on" : ""}" data-tg="music">Müzik</button><button class="chip ${cfg.subs ? "on" : ""}" data-tg="subs">Altyazıyı göm</button>${API.workerReady() ? `<button class="chip" data-tg="aiImages">AI görseller</button>` : ""}<button class="chip on" data-tg="deepen">Sesimi kalınlaştır</button><button class="chip" data-tg="monitor">Render sırasında dinle</button></div>
+        <div class="chips"><button class="chip ${cfg.music ? "on" : ""}" data-tg="music">Müzik</button><button class="chip ${cfg.subs ? "on" : ""}" data-tg="subs">Altyazıyı göm</button>${API.imageReady() ? `<button class="chip on" data-tg="aiImages">Gerçekçi AI görseller</button>` : ""}<button class="chip on" data-tg="deepen">Sesimi kalınlaştır</button><button class="chip" data-tg="monitor">Render sırasında dinle</button></div>
+        ${API.imageReady() ? `<div style="font-size:12px;color:var(--dim);margin-top:-4px">Gerçekçi AI görseller: her sahne için Gemini'ye fotoğraf kalitesinde görsel ürettirilir (yüz, peygamber ve ilahi tasvir yasak). Kota yoksa prosedürel sahnelere düşer. <a href="#/ayarlar">Görsel testini yap</a></div>` : ""}
         <div id="scriptBox"></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-ghost" id="mkScript">${ICON.list} Senaryoyu hazırla / düzenle</button><button class="btn btn-gold" id="start" ${job && job.status === "running" ? "disabled" : ""}>${ICON.film} Videoyu üret</button></div>
         <div style="font-size:12px;color:var(--dim)">Çıktı: ${mime == null ? "<b style='color:var(--err)'>Bu tarayıcı video kaydını desteklemiyor</b>" : (mime.includes("mp4") ? "MP4 (H.264)" : "WebM — bu tarayıcı MP4 kaydı desteklemiyor; iPhone Safari MP4 verir")} · Render gerçek zamanlıdır: 90 sn'lik video ≈ 90 sn sürer.</div>
@@ -488,6 +489,8 @@
         <div style="display:flex;gap:10px"><button class="btn btn-gold" id="sv">Kaydet</button><button class="btn btn-ghost" id="ts">Bağlantıyı test et</button></div>
         <button class="btn btn-line" id="scan">${ICON.spark} Tüm modelleri tara ve çalışanı seç</button>
         <div id="scanOut"></div>
+        <button class="btn btn-ghost" id="imgTest">Gerçekçi görsel üretimini test et</button>
+        <div id="imgOut"></div>
         <div id="tres" style="font-size:13px"></div>
         <hr class="g" style="margin:10px 0">
         <button class="btn btn-ghost" id="wipe">Önbelleği temizle</button>
@@ -514,6 +517,15 @@
         else $("#sum").innerHTML = `<span style="color:var(--err)">✗ ${res.length} modelin hiçbiri cevap vermedi.</span> ${res.some(r => /kota yok/.test(r.note)) ? "Google bu hesaba ücretsiz kota tanımıyor: AI Studio → 'Faturalandırmayı ayarla' gerekiyor." : "Birkaç dakika sonra yeniden tara."}`;
       } catch (e) { $("#sum").innerHTML = `<span style="color:var(--err)">✗ ${esc(e.message)}</span>`; }
       b.disabled = false; b.innerHTML = `${ICON.spark} Tüm modelleri yeniden tara`;
+    };
+    $("#imgTest").onclick = async () => {
+      save(); const o = $("#imgOut"), b = $("#imgTest"); b.disabled = true; o.innerHTML = `<div class="box" style="margin:0"><div class="skel"></div><div style="font-size:12.5px;color:var(--dim)">Görsel üretiliyor (10-30 sn)…</div></div>`;
+      try {
+        const ms = await API.geminiImageModels();
+        const url = await API.image(API.scenePrompt({ scene: "magara", text: "Gençler mağaraya sığındı" }, "9:16"), "9:16");
+        o.innerHTML = `<div class="box" style="margin:0"><h3>✓ Görsel üretimi çalışıyor</h3><img src="${url}" style="width:100%;max-width:280px;border-radius:12px;margin:0 auto"><div style="font-size:12px;color:var(--dim);margin-top:8px">Model: ${esc(Store.settings().imageModel || "")} · Bulunan görsel modelleri: ${ms.map(m => esc(m.n)).join(", ")}</div></div>`;
+      } catch (e) { o.innerHTML = `<div class="notice" style="margin:0">✗ ${esc(e.message)}</div>`; }
+      b.disabled = false;
     };
     $("#ts").onclick = async () => { save(); const o = $("#tres"); o.textContent = "Test ediliyor…"; try { const r = await API.ask("Tek cümleyle: Fatiha suresi kaç ayettir?", "kisa", ""); o.innerHTML = `<span style="color:var(--ok)">✓ SİRÂC AI çalışıyor:</span> ${esc(r.text.slice(0, 200))}`; } catch (e) { o.innerHTML = `<span style="color:var(--err)">✗ ${esc(e.message)}</span>`; } if (API.workerReady()) { const h = await API.workerHealth(); o.innerHTML += `<br>Worker: ${esc(JSON.stringify(h))}`; } };
     $("#wipe").onclick = () => { Object.keys(localStorage).filter(k => k.startsWith("sirac.v1.c.")).forEach(k => localStorage.removeItem(k)); toast("Önbellek temizlendi"); };

@@ -160,9 +160,66 @@ Bağlam:\n${context}`;
     return r.arrayBuffer();
   }
   /* ---------- GÖRSEL (Worker) ---------- */
+  /* Sahne türüne göre gerçekçi görsel betimleri (yüz yok, peygamber/ilahi tasvir yok) */
+  const SCENE_PROMPTS = {
+    gece: "ancient Middle Eastern town under a vast starry night sky with a crescent moon, warm oil-lamp lit windows, distant desert mountains",
+    nur: "divine-feeling golden light rays breaking through clouds over a quiet desert valley at dawn, volumetric god rays, dust in the air",
+    firtina: "a huge ancient wooden ark on a stormy dark sea, towering waves, lightning, heavy rain, epic scale",
+    ates: "a vast fire blazing in an ancient stone courtyard at night, embers rising, heat haze, ancient Mesopotamian architecture",
+    col: "endless golden sand dunes of the Arabian desert at sunset, a small caravan of camels far in the distance as tiny silhouettes, long shadows",
+    deniz: "the sea split into two towering walls of water with a dry seabed path between them, dramatic sky, epic scale, no people visible",
+    magara: "a dark cave entrance in rugged rocky mountains at night, moonlight, low mist, a faint warm glow from inside",
+    "magara-ic": "inside a quiet rocky cave, a shaft of soft light falling from the entrance, dust particles floating, ancient stillness",
+    dag: "dramatic rocky mountain range at blue hour, mist in the valleys, crescent moon, epic wide landscape",
+    sehir: "an ancient walled Roman-era city at dusk, stone buildings and columns, oil lamps, people only as tiny distant silhouettes",
+    saray: "an opulent ancient palace treasury hall with gold coins and treasure chests, stone columns, warm torchlight",
+    mescid: "a grand historic Ottoman-style mosque with domes and minarets at twilight, warm interior lights, peaceful sky",
+    bahce: "a lush paradise-like garden with flowing streams, palm trees and fruit trees, soft golden light, serene",
+    kitap: "an old illuminated manuscript book open on a wooden stand, glowing warm light, dark background, gold details, no readable text",
+    safak: "sunrise over desert mountains, first golden light, mist in valleys, birds far in the sky"
+  };
+  const SAFE = "Photorealistic cinematic film still, 35mm anamorphic lens, dramatic volumetric lighting, rich color grading, high detail. Absolutely no visible human faces, no depiction of prophets, angels or God, no written text, no letters, no logos, no watermark.";
+  function scenePrompt(s, aspect) { return `${s.visual || SCENE_PROMPTS[s.scene] || SCENE_PROMPTS.nur}. Mood: ${String(s.text || "").slice(0, 160)}. ${SAFE} ${aspect === "16:9" ? "Wide 16:9 landscape composition." : "Vertical 9:16 portrait composition."}`; }
+
+  let imgModels = null;
+  async function geminiImageModels() {
+    if (imgModels) return imgModels;
+    const s = Store.settings(); const H = { "x-goog-api-key": s.geminiKey }; let names = [];
+    try { let tok = ""; do { const L = await j(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200${tok ? "&pageToken=" + tok : ""}`, { headers: H }); (L.models || []).forEach(m => names.push({ n: m.name.replace("models/", ""), g: m.supportedGenerationMethods || [] })); tok = L.nextPageToken || ""; } while (tok); } catch { }
+    const gem = names.filter(x => /gemini.*image/.test(x.n) && x.g.includes("generateContent")).map(x => ({ n: x.n, kind: "gemini" }));
+    const imagen = names.filter(x => /^imagen/.test(x.n) && x.g.includes("predict")).map(x => ({ n: x.n, kind: "imagen" }));
+    const pref = Store.settings().imageModel;
+    imgModels = [...gem, ...imagen].sort((a, b) => (b.n === pref) - (a.n === pref));
+    return imgModels;
+  }
+  async function geminiImage(prompt, aspect) {
+    const s = Store.settings(); const H = { "Content-Type": "application/json", "x-goog-api-key": s.geminiKey };
+    const models = await geminiImageModels(); if (!models.length) throw new Error("Bu anahtarla görsel üretim modeli görünmüyor");
+    let last;
+    for (const m of models) {
+      try {
+        if (m.kind === "gemini") {
+          const r = await j(`https://generativelanguage.googleapis.com/v1beta/models/${m.n}:generateContent`, { method: "POST", headers: H, body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseModalities: ["TEXT", "IMAGE"], imageConfig: { aspectRatio: aspect } } }) });
+          const p = (r.candidates?.[0]?.content?.parts || []).find(x => x.inlineData || x.inline_data); const d = p?.inlineData || p?.inline_data;
+          if (!d?.data) throw new Error("görsel dönmedi");
+          Store.saveSettings({ ...Store.settings(), imageModel: m.n }); Store.track("images");
+          return `data:${d.mimeType || d.mime_type || "image/png"};base64,${d.data}`;
+        } else {
+          const r = await j(`https://generativelanguage.googleapis.com/v1beta/models/${m.n}:predict`, { method: "POST", headers: H, body: JSON.stringify({ instances: [{ prompt }], parameters: { sampleCount: 1, aspectRatio: aspect } }) });
+          const b = r.predictions?.[0]?.bytesBase64Encoded; if (!b) throw new Error("görsel dönmedi");
+          Store.saveSettings({ ...Store.settings(), imageModel: m.n }); Store.track("images");
+          return `data:${r.predictions[0].mimeType || "image/png"};base64,${b}`;
+        }
+      } catch (e) { last = e; if (/HTTP 401|API key/.test(e.message)) break; }
+    }
+    const msg = last?.message || "";
+    throw new Error(/HTTP 429/.test(msg) ? (/limit: ?0\b/.test(msg) ? "Görsel üretimi için ücretsiz kota yok (Google faturalandırma istiyor)" : "Görsel kotası dolu, biraz sonra dene") : "Görsel üretilemedi: " + msg.slice(0, 120));
+  }
+  function imageReady() { const s = Store.settings(); return workerReady() || !!(s.aiProvider === "gemini" && s.geminiKey); }
+
   async function image(prompt, aspect) {
     const s = Store.settings();
-    if (!workerReady()) throw new Error("Worker bağlı değil");
+    if (!workerReady()) return geminiImage(prompt, aspect);
     Store.track("images");
     const r = await j(s.workerUrl.replace(/\/$/, "") + "/image", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt, aspect }) });
     if (!r.b64 && !r.url) throw new Error("Görsel dönmedi");
@@ -201,5 +258,5 @@ Bağlam:\n${context}`;
     return out;
   }
 
-  return { scanModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
+  return { scanModels, scenePrompt, imageReady, geminiImageModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
 })();
