@@ -88,7 +88,7 @@ Biçim: Markdown; kısa paragraflar, gerektiğinde başlıklar.`;
     }
     if (s.aiProvider === "gemini" && s.geminiKey) {
       const body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: json ? 0.6 : 0.4 } };
-      if (search) body.tools = [{ google_search: {} }];
+      if (search && !(s.noSearchUntil > Date.now())) body.tools = [{ google_search: {} }];
       if (json && !search) body.generationConfig.responseMimeType = "application/json";
       // Anahtar başlıkta gönderilir (x-goog-api-key): hem eski AIza… hem yeni AQ.… anahtarlarla çalışır
       const authH = (bearer) => bearer ? { "Authorization": "Bearer " + s.geminiKey } : { "x-goog-api-key": s.geminiKey };
