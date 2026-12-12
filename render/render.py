@@ -52,7 +52,7 @@ def lines_filter(lines, fontfile, size, color, y0, lh, extra="", box=False, enab
     """Her satırı ayrı drawtext ile ortalar (satır sonu karakteri kullanılmaz)."""
     out = []
     for k, ln in enumerate(lines):
-        f = f"drawtext=fontfile='{esc_path(fontfile)}':textfile='{esc_path(tfile(ln, f't{len(_tf)}.txt'))}':fontsize={size}:fontcolor={color}:x=(w-text_w)/2:y={y0}+{k*lh}"
+        f = f"drawtext=fontfile='{esc_path(fontfile)}':textfile='{esc_path(tfile(ln, f't{len(_tf)}.txt'))}':expansion=none:fontsize={size}:fontcolor={color}:x=(w-text_w)/2:y={y0}+{k*lh}"
         if box: f += f":box=1:boxcolor=black@0.55:boxborderw={int(12*U)}"
         if extra: f += ":" + extra
         if alpha: f += f":alpha='{alpha}'"
