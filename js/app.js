@@ -685,10 +685,11 @@
       v.innerHTML = `<div class="page-h"><h1>Hesap</h1><p>Favorilerin, geçmişin, videoların ve soruların hesabında saklansın.</p></div>
       <div class="notice info">Bulut hesabı (Supabase) henüz bağlanmadı. Şimdilik hesabın bu cihazda oluşturulur ve veriler yalnızca bu cihazda saklanır.</div>
       <div class="pad"><div class="seg" id="am"><button class="on" data-m="k">Kayıt ol</button><button data-m="g">Giriş yap</button></div>
-      <form class="form" id="af" style="margin-top:14px"><div class="field"><label>Ad</label><input name="n" required placeholder="Adın"></div><div class="field"><label>E-posta (isteğe bağlı)</label><input name="e" type="email"></div><div class="field"><label>Cihaz şifresi (en az 4 karakter)</label><input name="p" type="password" minlength="4" required></div><button class="btn btn-gold">Devam et</button></form></div>`;
+      <form class="form" id="af" style="margin-top:14px"><div class="field"><label>Ad</label><input name="n" required placeholder="Adın"></div><div class="field"><label>E-posta (isteğe bağlı)</label><input name="e" type="email"></div><div class="field"><label>Cihaz şifresi (en az 4 karakter)</label><input name="p" type="password" minlength="4" required></div><button class="btn btn-gold">Devam et</button></form></div>
+      <hr class="g"><div class="list"><div class="row" data-go="#/yonetici"><div class="tx"><b>Yönetici paneli</b><span>Hesap gerekmez · yönetici PIN'i ile girilir</span></div></div><div class="row" data-go="#/ayarlar"><div class="tx"><b>Ayarlar & bağlantılar</b><span>SİRÂC AI, seslendirme, görsel üretim, aktarım kodu</span></div></div></div>`;
       let mode = "k"; $$("#am button").forEach(b => b.onclick = () => { mode = b.dataset.m; $$("#am button").forEach(x => x.classList.toggle("on", x === b)); $("#af .field").style.display = mode === "g" ? "none" : ""; $("#af [name=n]").required = mode === "k"; });
       $("#af").onsubmit = async (e) => { e.preventDefault(); const f = e.target; const h = await sha(f.p.value);
-        if (mode === "g") { const acc = Store.get("account", null); if (!acc || acc.h !== h) return toast("Bu cihazda eşleşen hesap yok veya şifre yanlış"); Store.set("profile", acc.p); }
+        if (mode === "g") { const acc = Store.get("account", null); if (!acc) { toast("Bu cihazda (tarayıcıda) henüz hesap yok. Hesaplar cihaza özel: burada 'Kayıt ol' ile aynı adla yeni hesap aç ya da telefondan aktarım kodu getir.", 6500); $$("#am button")[0].click(); return; } if (acc.h !== h) return toast("Şifre yanlış"); Store.set("profile", acc.p); }
         else { const prof = { name: f.n.value.trim(), email: f.e.value.trim(), since: Date.now() }; Store.set("account", { h, p: prof }); Store.set("profile", prof); }
         toast("Hoş geldin " + Store.profile().name); render(); };
       return;
@@ -752,7 +753,7 @@
         <div id="tres" style="font-size:13px"></div>
         <hr class="g" style="margin:10px 0">
         <div class="box" style="margin:0 0 10px"><h3>🔐 Ayarları başka cihaza taşı</h3>
-          <p style="font-size:13px;color:var(--muted);margin:0 0 10px">Anahtarlar güvenlik için yalnız bu cihazda saklanır. Başka cihazda (PC, tablet) kullanmak için burada <b>şifreli bir aktarım kodu</b> oluştur, diğer cihazda yapıştır. Kod hiçbir sunucuya gitmez.</p>
+          <p style="font-size:13px;color:var(--muted);margin:0 0 10px">Anahtarlar güvenlik için yalnız bu cihazda saklanır. Başka cihazda (PC, tablet) kullanmak için burada <b>şifreli bir aktarım kodu</b> oluştur (hesabın ve yönetici PIN'in de taşınır), diğer cihazda yapıştır. Kod hiçbir sunucuya gitmez.</p>
           <div class="field"><label>Aktarım şifresi (en az 4 karakter; diğer cihazda da gerekecek)</label><input id="xpw" type="text" class="secret" autocomplete="off" placeholder="Örn: 2580"></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn btn-gold btn-sm" id="xExp">Kodu oluştur ve kopyala</button><button class="btn btn-ghost btn-sm" id="xImpB">Kod yapıştır (bu cihaza al)</button></div>
           <div id="xOut" style="margin-top:8px;font-size:13px"></div></div>
@@ -810,7 +811,7 @@
     const b64d = (s2) => Uint8Array.from(atob(s2.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s2.length + 3) % 4)), c => c.charCodeAt(0));
     $("#xExp").onclick = async () => {
       const pw = $("#xpw").value.trim(); if (pw.length < 4) return toast("En az 4 karakterlik bir aktarım şifresi yaz");
-      save(); const st = Store.settings(); const data = {}; XKEYS.forEach(k => { if (st[k]) data[k] = st[k]; }); data.askIntro = Store.get("askIntro", true);
+      save(); const st = Store.settings(); const data = {}; XKEYS.forEach(k => { if (st[k]) data[k] = st[k]; }); data.askIntro = Store.get("askIntro", true); data.account = Store.get("account", null); data.adminPin = Store.get("adminPin", null);
       const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
       const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await kdf(pw, salt), new TextEncoder().encode(JSON.stringify(data))));
       const code = "SIRAC1." + b64e(salt) + "." + b64e(iv) + "." + b64e(ct);
@@ -822,7 +823,7 @@
         try {
           const parts = $("#xc", m).value.trim().split("."); if (parts[0] !== "SIRAC1" || parts.length !== 4) throw new Error("Kod biçimi hatalı");
           const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(parts[2]) }, await kdf($("#xp2", m).value.trim(), b64d(parts[1])), b64d(parts[3])).catch(() => { throw new Error("Şifre yanlış ya da kod bozuk"); });
-          const data = JSON.parse(new TextDecoder().decode(pt)); const st = { ...Store.settings() }; XKEYS.forEach(k => { if (data[k] != null) st[k] = data[k]; }); Store.saveSettings(st); if (data.askIntro != null) Store.set("askIntro", data.askIntro);
+          const data = JSON.parse(new TextDecoder().decode(pt)); const st = { ...Store.settings() }; XKEYS.forEach(k => { if (data[k] != null) st[k] = data[k]; }); Store.saveSettings(st); if (data.askIntro != null) Store.set("askIntro", data.askIntro); if (data.account?.h) { Store.set("account", data.account); Store.set("profile", data.account.p); } if (data.adminPin) Store.set("adminPin", data.adminPin);
           close(); toast("✓ Ayarlar ve anahtarlar bu cihaza alındı"); render();
         } catch (e) { $("#xr", m).innerHTML = `<span style="color:var(--err)">✗ ${esc(e.message)}</span>`; }
       };
