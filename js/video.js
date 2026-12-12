@@ -110,7 +110,7 @@ const Producer = (() => {
     return { scene: i };
   }
   function plan(scenes, title, endCard = 4.5) {
-    let t = 0; const out = scenes.map(s => { const d = s.audioDur ? s.audioDur + .9 : s.userDur ? s.userDur + .9 : Math.max(5, words(s.text) / 2.35 + 1.2); const ch = chunks(s.text); const tot = ch.reduce((a, c) => a + c.length, 0); let acc = .35; const span = d - .8; const cues = ch.map(c => { const a = acc, b = acc + span * (c.length / tot); acc = b; return { a, b, t: c }; }); const o = { ...s, start: t, dur: d, cues }; t += d; return o; });
+    let t = 0; const out = scenes.map(s => { const d = s.audioDur ? s.audioDur + .9 : s.userDur ? s.userDur + .9 : Math.max(5, words(s.text) / 2.35 + 1.2); const ch = chunks(String(s.text || "").trim() || " "); const tot = ch.reduce((a, c) => a + c.length, 0) || 1; let acc = .35; const span = d - .8; const cues = ch.map(c => { const a = acc, b = acc + span * (c.length / tot); acc = b; return { a, b, t: c }; }); const o = { ...s, start: t, dur: d, cues }; t += d; return o; });
     return { scenes: out, total: t + endCard, endCard, title };
   }
   function vtt(pl) { let o = "WEBVTT\n\n"; let n = 1; pl.scenes.forEach(s => s.cues.forEach(c => { o += `${n++}\n${fmt(s.start + c.a)} --> ${fmt(s.start + c.b)}\n${c.t}\n\n`; })); return o; }
@@ -122,7 +122,7 @@ const Producer = (() => {
     async image(s, aspect) {
       const k = this.imgKey(s, aspect); const c = await Store.getCover(k).catch(() => null);
       let blob = c?.blob;
-      if (!blob) { const url = await API.image(API.scenePrompt(s, aspect), aspect); blob = await (await fetch(url)).blob(); Store.saveCover(k, blob).catch(() => { }); }
+      if (!blob) { const url = await API.image(API.scenePrompt(s, aspect), aspect); try { blob = await (await fetch(url)).blob(); } finally { if (/^blob:/.test(url)) URL.revokeObjectURL(url); } Store.saveCover(k, blob).catch(() => { }); }
       const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(blob); });
       return im;
     },
@@ -149,6 +149,7 @@ const Producer = (() => {
     const st = Store.settings();
     job = { id: "v" + Date.now(), cfg, title: cfg.title, status: "running", stages: STAGES.map(([k, l]) => ({ k, l, st: "wait", note: "" })), error: null, progress: 0, result: null, startedAt: Date.now() };
     emit();
+    let acRef = null; const closeAc = () => { try { if (acRef && acRef.state !== "closed") acRef.close().catch(() => { }); } catch { } };
     try {
       const topic = cfg.topic || null;
       // 1 araştırma
@@ -189,7 +190,7 @@ const Producer = (() => {
       } else setStage("visuals", "done", `${sc.scenes.length} prosedürel sinematik sahne`);
       // 5 ses
       setStage("voice", "run");
-      const ac = cfg.ac || new (window.AudioContext || window.webkitAudioContext)();
+      const ac = acRef = cfg.ac || new (window.AudioContext || window.webkitAudioContext)();
       try { await ac.resume?.(); } catch { }
       let voiced = 0, own = 0;
       for (const [i, s] of sc.scenes.entries()) {
@@ -237,9 +238,12 @@ const Producer = (() => {
       let thumbUrl = "";
       rec.start(1000);
       await new Promise((res, rej) => {
-        let last = 0;
+        let last = 0, lastAc = ac.currentTime, stallAt = performance.now();
         const tick = () => {
           if (job.cancel) { rec.stop(); return rej(new Error("Kullanıcı iptal etti")); }
+          // iOS ses motorunu askıya alırsa zaman ilerlemez ve render sonsuza dek bekler: önce uyandır, olmazsa açık hata ver
+          if (ac.currentTime !== lastAc) { lastAc = ac.currentTime; stallAt = performance.now(); }
+          else if (performance.now() - stallAt > 4000) { ac.resume?.().catch?.(() => { }); if (performance.now() - stallAt > 9000) { try { rec.stop(); } catch { } return rej(new Error("Ses motoru durdu (telefon kilitlendi ya da uygulama arka plana alındı). Ekranı açık tutup tekrar dene.")); } }
           const T = ac.currentTime - t0;
           if (T >= 0) frame(x, W, H, pl, Math.min(T, pl.total - .01), { subs: cfg.subs });
           if (!thumbUrl && T > 2.4) { try { const tc = document.createElement("canvas"); const tw = 480, th = Math.round(480 * H / W); tc.width = tw; tc.height = th; tc.getContext("2d").drawImage(cv, 0, 0, tw, th); thumbUrl = tc.toDataURL("image/jpeg", .78); } catch { } }
@@ -250,14 +254,16 @@ const Producer = (() => {
         };
         tick();
       });
-      await stopped; cv.remove(); job.canvas = null; ac.close?.();
+      await stopped; cv.remove(); job.canvas = null; closeAc();
       setStage("render", "done", "Gerçek zamanlı render tamamlandı");
       // 8 QC
       setStage("qc", "run");
       const realMime = (rec.mimeType || mime || "video/webm").split(";")[0];
       const blob = new Blob(parts, { type: realMime });
       if (!blob.size) throw new Error("Kayıt boş çıktı");
-      const dur = await new Promise(r => { const v = document.createElement("video"); v.preload = "metadata"; v.muted = true; v.onloadedmetadata = () => r(isFinite(v.duration) ? v.duration : pl.total); v.onerror = () => r(0); v.src = URL.createObjectURL(blob); setTimeout(() => r(pl.total), 4000); });
+      const qcUrl = URL.createObjectURL(blob);
+      const dur = await new Promise(r => { const v = document.createElement("video"); v.preload = "metadata"; v.muted = true; v.onloadedmetadata = () => r(isFinite(v.duration) ? v.duration : pl.total); v.onerror = () => r(0); v.src = qcUrl; setTimeout(() => r(pl.total), 4000); });
+      URL.revokeObjectURL(qcUrl);
       if (!dur) throw new Error("Oluşan dosya okunamadı");
       const rec2 = { id: job.id, title: job.title, topicId: topic?.id || null, query: cfg.query || null, blob, mime: realMime, w: W, h: H, format: cfg.format, duration: pl.total, thumb: thumbUrl, vtt: vttText, script: sc.scenes.map(s => ({ scene: s.scene, cam: s.cam, text: s.text, isQ: s.isQ, question: s.question })), ayat: ayahs.map(a => a.ref), sources: topic?.sources || cfg.sources || ["kuran"], voice: own ? "Kendi sesin" + (voiced ? " + yapay zekâ sesi" : "") : voiced ? (API.workerReady() ? "ElevenLabs" : "Gemini sesi") : "Yok (müzik + altyazı)", createdAt: Date.now(), owner: Store.profile()?.name || "misafir", status: "taslak" };
       await Store.saveVideo(rec2); Store.track("videos"); Store.track("render_sec", Math.round(pl.total));
@@ -269,7 +275,7 @@ const Producer = (() => {
       job.status = "error"; job.error = e.message || String(e);
       const run = job.stages.find(s => s.st === "run"); if (run) { run.st = "err"; run.note = job.error; }
       if (job.canvas) { job.canvas.remove(); job.canvas = null; }
-      emit(); throw e;
+      closeAc(); emit(); throw e;
     }
   }
   /* ---------- 4K: girdileri hazırla ve GitHub'a gönder ---------- */
@@ -302,7 +308,7 @@ const Producer = (() => {
     const jobJson = { id: job.id, title: job.title, W: W4, H: H4, subs: cfg.subs !== false, endCard: pl.endCard, audio: "audio.wav", scenes: pl.scenes.map((s, i) => ({ img: `s${i}.jpg`, start: s.start, dur: s.dur, cam: s.cam, cues: s.cues, question: s.isQ ? (s.question || "") : undefined })) };
     files.push({ name: "job.json", blob: new Blob([JSON.stringify(jobJson)], { type: "application/json" }) });
     const sha = await API.submitRender(job.id, files, (m) => setStage("render", "run", m));
-    try { ac.close?.(); } catch { }
+    try { if (ac.state !== "closed") ac.close().catch(() => { }); } catch { }
     setStage("render", "done", `GitHub'a gönderildi · ${(files.reduce((a, f) => a + f.blob.size, 0) / 1048576).toFixed(1)} MB`);
     Store.upd("renders", [], a => [{ id: job.id, sha, title: job.title, startedAt: Date.now(), state: "queued", w: W4, h: H4, format: cfg.format, duration: pl.total, thumb, vtt: vttText, script: sc.scenes.map(s => ({ scene: s.scene, cam: s.cam, text: s.text })), ayat: ayahs.map(a => a.ref), sources: topic?.sources || cfg.sources || ["kuran"], topicId: topic?.id || null, voice: own ? "Kendi sesin" : voiced ? "Yapay zekâ anlatıcı" : "Yok (müzik + altyazı)" }, ...a]);
     setStage("qc", "run", "GitHub sunucusunda 4K üretiliyor (genelde 5-15 dk)");
@@ -316,13 +322,15 @@ const Producer = (() => {
   function livePreview(canvas, scenes, title, { onEnd, speak = true } = {}) {
     const W = canvas.width, H = canvas.height, x = canvas.getContext("2d"); const pl = plan(scenes, title);
     let stop = false, t0 = performance.now(), spoken = -1, aud = null; loadLogo();
-    const voice = speechSynthesis?.getVoices?.().find(v => /tr/i.test(v.lang) && /male|erkek|cem|yelda|tolga/i.test(v.name)) || speechSynthesis?.getVoices?.().find(v => /^tr/i.test(v.lang));
+    const SS = window.speechSynthesis || null; let audUrl = null;
+    const vs = SS?.getVoices?.() || []; const voice = vs.find(v => /tr/i.test(v.lang) && /male|erkek|cem|yelda|tolga/i.test(v.name)) || vs.find(v => /^tr/i.test(v.lang));
+    const stopAud = () => { if (aud) { aud.pause(); aud = null; } if (audUrl) { URL.revokeObjectURL(audUrl); audUrl = null; } };
     const loop = () => { if (stop) return; const T = (performance.now() - t0) / 1000; const r = frame(x, W, H, pl, Math.min(T, pl.total - .01));
-      if (r.scene !== spoken && r.scene >= 0 && pl.scenes[r.scene].userAudio) { spoken = r.scene; try { speechSynthesis.cancel(); } catch { } if (aud) aud.pause(); aud = new Audio(URL.createObjectURL(pl.scenes[r.scene].userAudio)); aud.play().catch(() => { }); }
-      if (speak && "speechSynthesis" in window && r.scene !== spoken && r.scene >= 0) { spoken = r.scene; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(pl.scenes[r.scene].text); u.lang = "tr-TR"; if (voice) u.voice = voice; u.pitch = 1; u.rate = .95; speechSynthesis.speak(u); }
-      if (T >= pl.total) { stop = true; onEnd && onEnd(); return; } requestAnimationFrame(loop); };
+      if (r.scene !== spoken && r.scene >= 0 && pl.scenes[r.scene].userAudio) { spoken = r.scene; try { SS?.cancel(); } catch { } stopAud(); audUrl = URL.createObjectURL(pl.scenes[r.scene].userAudio); aud = new Audio(audUrl); aud.play().catch(() => { }); }
+      if (speak && SS && r.scene !== spoken && r.scene >= 0) { spoken = r.scene; stopAud(); SS.cancel(); const u = new SpeechSynthesisUtterance(pl.scenes[r.scene].text); u.lang = "tr-TR"; if (voice) u.voice = voice; u.pitch = 1; u.rate = .95; SS.speak(u); }
+      if (T >= pl.total) { stop = true; stopAud(); onEnd && onEnd(); return; } requestAnimationFrame(loop); };
     loop();
-    return { stop: () => { stop = true; try { speechSynthesis.cancel(); } catch { } if (aud) aud.pause(); }, total: pl.total };
+    return { stop: () => { stop = true; try { SS?.cancel(); } catch { } stopAud(); }, total: pl.total };
   }
 
   return { questionFor, withQuestion, notify, prepare, Assets, start, get job() { return job; }, on: (f) => { subs.add(f); return () => subs.delete(f); }, cancel: () => { if (job) job.cancel = true; }, clear: () => { if (job && job.status !== "running") { job = null; emit(); } }, livePreview, templateScript, plan, dims, pickMime, STAGES };

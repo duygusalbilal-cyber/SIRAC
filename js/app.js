@@ -23,13 +23,15 @@
     flag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 22V4h13l-2 4 2 4H4"/></svg>',
     speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7"/></svg>',
     mic: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-3px"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>',
+    rw: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><text x="12" y="15.5" font-size="7.5" text-anchor="middle" fill="currentColor" stroke="none" font-weight="700">10</text></svg>',
+    ff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><text x="12" y="15.5" font-size="7.5" text-anchor="middle" fill="currentColor" stroke="none" font-weight="700">10</text></svg>',
     list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>'
   };
 
   Store.migrate();
   /* ---------- Kullanıcı eklenen içerikleri birleştir ---------- */
+  (Store.get("customCats", [])).forEach(c => { if (!CATEGORIES.find(x => x.id === c.id)) CATEGORIES.push({ ...c, topics: [] }); });
   (Store.get("customTopics", [])).forEach(t => { const c = CATEGORIES.find(c => c.id === t.cat); if (c && !c.topics.find(x => x.id === t.id)) c.topics.push(t); });
-  (Store.get("customCats", [])).forEach(c => { if (!CATEGORIES.find(x => x.id === c.id)) CATEGORIES.push({ ...c, topics: c.topics || [] }); });
   const overrides = Store.get("overrides", {});
   CATEGORIES.forEach(c => c.topics.forEach(t => { if (overrides[t.id]) Object.assign(t, overrides[t.id]); }));
   const ALL = () => CATEGORIES.flatMap(c => c.topics.map(t => ({ t, c })));
@@ -111,11 +113,14 @@
     cleanup.forEach(f => { try { f(); } catch { } }); cleanup = [];
     try { speechSynthesis?.cancel(); } catch { } if (curAudio) { curAudio.pause(); curAudio = null; }
     const hash = location.hash.slice(1) || "/"; const [path, qs] = hash.split("?"); const q = new URLSearchParams(qs || "");
-    for (const [re, fn] of routes) { const m = path.match(re); if (m) { app.innerHTML = ""; const v = document.createElement("div"); v.className = "view"; app.appendChild(v); window.scrollTo(0, 0); await fn(v, m, q); paintThumbs(); break; } }
+    let hit = false;
+    for (const [re, fn] of routes) { const m = path.match(re); if (m) { hit = true; app.innerHTML = ""; const v = document.createElement("div"); v.className = "view"; app.appendChild(v); window.scrollTo(0, 0); try { await fn(v, m, q); } catch (e) { console.error(e); v.innerHTML = empty("Bu sayfa açılırken bir hata oluştu: " + esc(e.message || e), `<div style="margin-top:12px"><button class="btn btn-gold btn-sm" onclick="location.reload()">Yenile</button> <a class="btn btn-ghost btn-sm" href="#/">Ana sayfa</a></div>`); } paintThumbs(); break; } }
+    if (!hit) { app.innerHTML = `<div class="view">${empty("Sayfa bulunamadı.", `<div style="margin-top:12px"><a class="btn btn-gold btn-sm" href="#/">Ana sayfaya dön</a></div>`)}</div>`; }
     const tab = path.split("/")[1] || "home"; const map = { "": "home", kesfet: "kesfet", kategori: "kesfet", konu: "kesfet", sor: "sor", studyo: "studyo", uretim: "studyo", profil: "profil", ayarlar: "profil", yonetici: "profil", izle: "studyo", ara: "home", bildirimler: "profil" };
     $$(".tab").forEach(t => t.classList.toggle("on", t.dataset.t === (map[tab] || "home")));
   }
-  addEventListener("hashchange", render);
+  let navDepth = 0; addEventListener("hashchange", () => { navDepth++; render(); });
+  window.siracBack = () => { if (navDepth > 0) { navDepth -= 2; history.back(); } else location.hash = "#/"; };
   document.addEventListener("click", (e) => { const g = e.target.closest("[data-go]"); if (g && !e.target.closest("[data-act]")) { location.hash = g.dataset.go; } });
   $("#btnSearchTop").onclick = () => location.hash = "#/ara";
   $("#btnBell").onclick = () => location.hash = "#/bildirimler";
@@ -220,7 +225,7 @@
   }
   route(/^\/kategori\/([\w-]+)$/, (v, m) => {
     const c = CATEGORIES.find(x => x.id === m[1]); if (!c) return v.innerHTML = empty("Kategori bulunamadı");
-    v.innerHTML = `<div class="topic-hero" style="height:200px"><canvas data-scene="${c.scene}"></canvas><button class="icon-btn back" onclick="history.back()">${ICON.back}</button><div class="t"><h1>${esc(c.name)}</h1><p>${c.topics.length} konu</p></div></div>
+    v.innerHTML = `<div class="topic-hero" style="height:200px"><canvas data-scene="${c.scene}"></canvas><button class="icon-btn back" onclick="siracBack()">${ICON.back}</button><div class="t"><h1>${esc(c.name)}</h1><p>${c.topics.length} konu</p></div></div>
     <p class="prose" style="color:var(--muted)">${esc(c.desc)}</p><div id="cbHere"></div>
     <div class="list">${c.topics.map(t => `<div class="row" data-go="#/konu/${t.id}"><div class="th"><canvas data-scene="${t.scene || c.scene}" data-seed="${Scenes.hash(t.id) % 9}"></canvas>${coverImg(t.id)}</div><div class="tx"><b>${esc(t.title)}</b><span>${esc(t.sub)}</span></div>${statusPill(t.id)}</div>`).join("")}</div>`;
     coverBar($("#cbHere", v));
@@ -234,7 +239,7 @@
     const fav = Store.isFav("t:" + t.id); const st = Store.status(t.id);
     const vids = (await Store.allVideos().catch(() => [])).filter(x => x.topicId === t.id);
     const related = c.topics.filter(x => x.id !== t.id).slice(0, 8);
-    v.innerHTML = `<div class="topic-hero"><canvas id="tc"></canvas>${coverImg(t.id)}<button class="icon-btn back" onclick="history.back()">${ICON.back}</button><div class="t"><span class="pill gold">${esc(c.name)}</span><h1>${esc(t.title)}</h1><p>${esc(t.sub)}</p></div></div>
+    v.innerHTML = `<div class="topic-hero"><canvas id="tc"></canvas>${coverImg(t.id)}<button class="icon-btn back" onclick="siracBack()">${ICON.back}</button><div class="t"><span class="pill gold">${esc(c.name)}</span><h1>${esc(t.title)}</h1><p>${esc(t.sub)}</p></div></div>
       ${st !== "onayli" ? `<div class="notice">Bu içerik SİRÂC editör taslağıdır; uzman onayı ${st === "inceleme" ? "incelemede" : "bekliyor"}. Ayet metinleri doğrudan Kur'an kaynağından gelir.</div>` : `<div class="notice info">Bu içerik editör ve uzman kontrolünden geçmiştir.</div>`}
       <div class="prose"><p>${esc(t.summary)}</p></div>
       <div class="pad" style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 4px">
@@ -248,9 +253,10 @@
       <div class="preview-stage" id="pvWrap" style="display:none;margin:12px 16px;aspect-ratio:16/9"><canvas id="pv" width="1280" height="720"></canvas></div>
       ${vids.length ? `<section class="sec"><div class="sec-h"><h2>Bu konudaki <em>videolar</em></h2></div><div class="rail">${vids.map(videoCard).join("")}</div></section>` : ""}
       ${t.lessons?.length ? `<div class="box"><h3>Çıkarılabilecek dersler</h3><ul>${t.lessons.map(l => `<li>${esc(l)}</li>`).join("")}</ul></div>` : ""}
-      ${t.ayat?.length ? `<div class="box"><h3>Kur'an-ı Kerim'de</h3><div id="ayat">${t.ayat.map(() => `<div class="skel"></div><div class="skel" style="width:70%"></div>`).join("")}</div></div>` : ""}
+      ${t.ayat?.length ? `<div class="box"><h3 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">Kur'an-ı Kerim'de <button class="btn btn-ghost btn-sm" id="rcAll" style="margin-left:auto">${ICON.play} Tilaveti dinle</button></h3><div id="ayat">${t.ayat.map(() => `<div class="skel"></div><div class="skel" style="width:70%"></div>`).join("")}</div></div>` : ""}
       <div class="box"><h3>Kaynaklar</h3><ul class="src-list">${(t.sources || []).map(s => `<li>${esc(srcName(s))}</li>`).join("")}${(t.ayat || []).map(a => `<li>${esc(API.refLabel(a))}</li>`).join("")}</ul></div>
       <div class="pad" style="display:flex;gap:8px;margin:6px 0"><button class="btn btn-ghost btn-sm" id="rep">${ICON.flag} İçerik bildir</button><button class="btn btn-ghost btn-sm" data-act="share" data-title="${esc(t.title)}" data-text="${esc(t.title + " — " + t.summary)}">${ICON.share} Paylaş</button></div>
+      ${(() => { const i = c.topics.indexOf(t), pv = c.topics[i - 1], nx = c.topics[i + 1]; return (pv || nx) ? `<div class="pad topic-nav" style="display:flex;gap:8px;margin:14px 0 4px">${pv ? `<a class="btn btn-ghost btn-sm" style="flex:1;justify-content:flex-start;min-width:0" href="#/konu/${pv.id}">${ICON.back}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(pv.title)}</span></a>` : `<span style="flex:1"></span>`}${nx ? `<a class="btn btn-ghost btn-sm" style="flex:1;justify-content:flex-end;min-width:0" href="#/konu/${nx.id}"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(nx.title)}</span>${ICON.back.replace("<svg", '<svg style="transform:scaleX(-1)"')}</a>` : `<span style="flex:1"></span>`}</div>` : ""; })()}
       <section class="sec"><div class="sec-h"><h2>İlgili <em>konular</em></h2></div><div class="rail">${related.map(x => topicCard(x, c)).join("")}</div></section>`;
     Covers.ids().then(ids => { if (!ids.has(t.id) && API.imageReady() && !Covers.blocked()) { Covers.queue.unshift({ t, c }); Covers.run(); } });
     const tc = $("#tc", v); Scenes.thumb(tc, t.scene || c.scene, Scenes.hash(t.id) % 9);
@@ -276,9 +282,28 @@
     cleanup.push(() => lp && lp.stop());
     if (t.ayat?.length) {
       const out = []; for (const r of t.ayat) { try { out.push(await API.ayat(r)); } catch (e) { out.push({ err: r }); } }
-      const el = $("#ayat"); if (el) el.innerHTML = out.map(a => a.err ? `<div class="ayah"><div class="ref">${esc(API.refLabel(a.err))}</div><div class="tr" style="color:var(--dim)">Metin yüklenemedi (bağlantı).</div></div>` : a.items.map(it => `<div class="ayah"><div class="ar">${esc(it.ar)}</div><div class="tr">${esc(it.tr)}</div><div class="ref">${esc(a.surah)} Suresi, ${it.s}:${it.n}</div></div>`).join("") + (a.truncated ? `<div class="ref" style="padding:8px 0;color:var(--dim)">${esc(a.label)} — devamı Kur'an'da.</div>` : "")).join("");
+      const el = $("#ayat"); if (el) el.innerHTML = out.map(a => a.err ? `<div class="ayah"><div class="ref">${esc(API.refLabel(a.err))}</div><div class="tr" style="color:var(--dim)">Metin yüklenemedi (bağlantı).</div></div>` : a.items.map(it => `<div class="ayah" ${it.g ? `data-g="${it.g}"` : ""}><div class="ar">${esc(it.ar)}</div><div class="tr">${esc(it.tr)}</div><div class="ref" style="display:flex;align-items:center;gap:8px">${esc(a.surah)} Suresi, ${it.s}:${it.n}${it.g ? `<button class="btn btn-ghost btn-sm" data-rc="${it.g}" style="margin-left:auto;padding:3px 10px;font-size:12px">${ICON.play} Dinle</button>` : ""}</div></div>`).join("") + (a.truncated ? `<div class="ref" style="padding:8px 0;color:var(--dim)">${esc(a.label)} — devamı Kur'an'da.</div>` : "")).join("");
+      if (el) setupRecitation(el, $("#rcAll"));
     }
   });
+  /* ---------- Ayet tilaveti: tek ayet ya da sırayla tümü ---------- */
+  function setupRecitation(root, allBtn) {
+    const rows = $$(".ayah[data-g]", root); if (!rows.length) { if (allBtn) allBtn.hidden = true; return; }
+    let idx = -1, seq = false;
+    const mark = () => { rows.forEach((r, k) => { r.classList.toggle("reciting", k === idx); const b = $("[data-rc]", r); if (b) b.innerHTML = k === idx ? `${ICON.pause} Durdur` : `${ICON.play} Dinle`; }); if (allBtn) allBtn.innerHTML = seq && idx >= 0 ? `${ICON.pause} Tilaveti durdur` : `${ICON.play} Tilaveti dinle`; };
+    const stop = () => { if (curAudio?._rc) { curAudio.pause(); curAudio = null; } idx = -1; seq = false; mark(); };
+    const play = (k) => {
+      try { speechSynthesis?.cancel(); } catch { } if (curAudio) { curAudio.pause(); curAudio = null; }
+      idx = k; const a = new Audio(API.recitation(rows[k].dataset.g)); a._rc = true; curAudio = a; mark();
+      if (seq) rows[k].scrollIntoView({ behavior: "smooth", block: "center" });
+      a.onended = () => { if (curAudio !== a) return; if (seq && k + 1 < rows.length) play(k + 1); else stop(); };
+      a.onerror = () => { if (curAudio !== a) return; toast("Tilavet yüklenemedi (internet bağlantısı?)"); stop(); };
+      a.play().catch(() => { if (curAudio === a) stop(); });
+    };
+    rows.forEach((r, k) => { const b = $("[data-rc]", r); if (b) b.onclick = () => { if (idx === k) return stop(); seq = false; play(k); }; });
+    if (allBtn) allBtn.onclick = () => { if (seq && idx >= 0) return stop(); seq = true; play(0); };
+    cleanup.push(stop);
+  }
   function reportModal(id, title) {
     modal(`<h2>İçerik bildir</h2><p style="color:var(--muted);font-size:13.5px;margin-top:-6px">"${esc(title)}"</p><form class="form" id="rf"><div class="field"><label>Sebep</label><select name="r"><option>Kaynak hatası</option><option>Yanlış veya eksik bilgi</option><option>Ayet / hadis metni hatası</option><option>Dini hassasiyete aykırı görsel</option><option>Diğer</option></select></div><div class="field"><label>Açıklama</label><textarea name="d" rows="3" placeholder="Ne düzeltilmeli?"></textarea></div><button class="btn btn-gold">Gönder</button></form>`, (m, close) => {
       $("#rf", m).onsubmit = (e) => { e.preventDefault(); Store.upd("reports", [], a => [{ id, title, reason: e.target.r.value, desc: e.target.d.value, at: Date.now(), by: Store.profile()?.name || "misafir", st: "acik" }, ...a]); close(); toast("Bildirimin yönetici paneline iletildi"); };
@@ -290,7 +315,7 @@
     const query = q.get("q") || "";
     v.innerHTML = `<div class="page-h"><h1>Ara</h1></div><div class="pad"><form class="searchbox" id="sf"><input name="q" value="${esc(query)}" placeholder="Ashab-ı Kehf, sabır, Bedir, kader…" autofocus><button class="btn btn-gold btn-sm">Ara</button></form></div><div id="res"></div>`;
     $("#sf", v).onsubmit = (e) => { e.preventDefault(); location.hash = "#/ara?q=" + encodeURIComponent(e.target.q.value.trim()); };
-    if (!query) { $("#res").innerHTML = `<section class="sec"><div class="sec-h"><h2>Popüler aramalar</h2></div><div class="pad chips">${["Ashab-ı Kehf", "Sabır", "Hz. Yusuf", "Kabir hayatı", "Bedir", "Tövbe", "Zülkarneyn", "Dua", "Kader"].map(s => `<button class="chip" data-go="#/ara?q=${encodeURIComponent(s)}">${s}</button>`).join("")}</div></section>`; return; }
+    if (!query) { const recent = Store.get("searches", []).slice(0, 10); $("#res").innerHTML = (recent.length ? `<section class="sec"><div class="sec-h"><h2>Son <em>aramaların</em></h2><a href="#" id="clrS">Temizle</a></div><div class="pad chips">${recent.map(s => `<button class="chip" data-go="#/ara?q=${encodeURIComponent(s)}">${esc(s)}</button>`).join("")}</div></section>` : "") + `<section class="sec"><div class="sec-h"><h2>Popüler aramalar</h2></div><div class="pad chips">${["Ashab-ı Kehf", "Sabır", "Hz. Yusuf", "Kabir hayatı", "Bedir", "Tövbe", "Zülkarneyn", "Dua", "Kader"].map(s => `<button class="chip" data-go="#/ara?q=${encodeURIComponent(s)}">${s}</button>`).join("")}</div></section>`; $("#clrS")?.addEventListener("click", (e) => { e.preventDefault(); Store.set("searches", []); render(); }); return; }
     Store.upd("searches", [], a => [query, ...a.filter(x => x !== query)].slice(0, 20));
     const tops = findTopics(query).slice(0, 12);
     const vids = (await Store.allVideos().catch(() => [])).filter(x => x.title.toLocaleLowerCase("tr").includes(query.toLocaleLowerCase("tr")));
@@ -464,7 +489,7 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-gold" id="recAll">${ICON.mic} ${hasAll ? "Yeniden kaydet" : "Sesimi kaydet"}</button><label class="btn btn-ghost">${ICON.dl.replace("M12 3v13M7 11l5 5 5-5", "M12 16V3M7 8l5-5 5 5")} Hazır kaydı yükle<input type="file" accept="audio/*" id="upAll" hidden></label>${hasAll ? `<button class="btn btn-ghost" id="clrAll">Kayıtları sil</button>` : ""}</div>
         ${hasAll ? `<div style="margin-top:8px;font-size:12.5px;color:var(--ok)">✓ Sesin ${edited.scenes.filter(s => s.userAudio).length} sahneye bölündü · toplam ${edited.scenes.reduce((a, s) => a + (s.userDur || 0), 0).toFixed(0)} sn. Beğenmezsen "Yeniden kaydet".</div>` : ""}
 </div><div class="field"><label>Başlık</label><input id="stitle" value="${esc(edited.title)}"></div>${edited.scenes.map((s, i) => `<div class="scene-edit" data-i="${i}"><div class="h">Sahne ${i + 1} <select data-k="scene">${API.SCENE_IDS.map(id => `<option value="${id}" ${s.scene === id ? "selected" : ""}>${Scenes.SCENE_NAMES[id]}</option>`).join("")}</select><select data-k="cam">${["push", "pull", "pan", "rise", "slow"].map(c => `<option ${s.cam === c ? "selected" : ""}>${c}</option>`).join("")}</select><button class="btn btn-ghost btn-sm" data-del="${i}" style="margin-left:auto;padding:4px 8px">Sil</button></div>${s.isQ ? `<div class="field" style="margin-bottom:6px"><label>❓ Ekranda yazacak soru</label><input data-q="${i}" value="${esc(s.question || "")}"></div>` : ""}<textarea data-k="text">${esc(s.text)}</textarea>
-        ${s.userAudio ? `<div class="rec-row"><button class="btn btn-ghost btn-sm" data-pl="${i}">${ICON.play} Sesin · ${s.userDur ? s.userDur.toFixed(1) + " sn" : "Dinle"}</button></div>` : ""}</div>`).join("")}
+        <div class="rec-row"><button class="btn btn-ghost btn-sm" data-rec="${i}">${ICON.mic} ${s.userAudio ? "Bu sahneyi yeniden kaydet" : "Bu sahneyi kaydet"}</button><label class="btn btn-ghost btn-sm">Dosya<input type="file" accept="audio/*" data-up="${i}" hidden></label>${s.userAudio ? `<button class="btn btn-ghost btn-sm" data-pl="${i}">${ICON.play} Sesin · ${s.userDur ? s.userDur.toFixed(1) + " sn" : "Dinle"}</button><button class="btn btn-ghost btn-sm" data-rm="${i}">Sesi sil</button>` : ""}</div></div>`).join("")}
       <div style="display:flex;gap:8px"><button class="btn btn-ghost btn-sm" id="addS">+ Sahne ekle</button><button class="btn btn-line btn-sm" id="pvS">${ICON.play} Önizle</button></div>
       <div class="preview-stage" id="pvW" style="display:none;margin-top:10px;${cfg.format === "16:9" ? "aspect-ratio:16/9" : "aspect-ratio:9/16;max-width:300px"}"><canvas id="pvC"></canvas></div>`;
       $("#stitle").oninput = (e) => edited.title = e.target.value;
@@ -473,7 +498,7 @@
       $("#recAll", box)?.addEventListener("click", () => recordAll());
       $("#upAll", box)?.addEventListener("change", (e) => { const f = e.target.files[0]; if (f) applyFull(f); });
       $("#clrAll", box)?.addEventListener("click", () => { edited.scenes.forEach(s => { delete s.userAudio; delete s.userDur; }); drawEditor(); });
-      const setAudio = async (i, blob) => { const sc = edited.scenes[i]; sc.userAudio = blob; try { const a = new Audio(); a.preload = "metadata"; a.src = URL.createObjectURL(blob); sc.userDur = await new Promise(r => { a.onloadedmetadata = () => r(isFinite(a.duration) ? a.duration : 0); a.onerror = () => r(0); setTimeout(() => r(0), 3000); }); if (!sc.userDur) { const ac2 = new (window.AudioContext || window.webkitAudioContext)(); const b = await ac2.decodeAudioData(await blob.arrayBuffer()); sc.userDur = b.duration; ac2.close?.(); } } catch { } drawEditor(); toast(`Sahne ${i + 1} için sesin eklendi`); };
+      const setAudio = async (i, blob) => { const sc = edited.scenes[i]; sc.userAudio = blob; delete sc.aiVoice; if (sc.text?.trim()) Store.saveCover("own:" + Scenes.hash(sc.text.trim()), blob).catch(() => { }); try { const a = new Audio(); a.preload = "metadata"; a.src = URL.createObjectURL(blob); sc.userDur = await new Promise(r => { a.onloadedmetadata = () => r(isFinite(a.duration) ? a.duration : 0); a.onerror = () => r(0); setTimeout(() => r(0), 3000); }); if (!sc.userDur) { const ac2 = new (window.AudioContext || window.webkitAudioContext)(); const b = await ac2.decodeAudioData(await blob.arrayBuffer()); sc.userDur = b.duration; ac2.close?.(); } } catch { } drawEditor(); toast(`Sahne ${i + 1} için sesin eklendi`); };
       $$("[data-rec]", box).forEach(b => b.onclick = async () => {
         const i = +b.dataset.rec;
         if (recState && recState.i === i) { recState.rec.stop(); return; }
@@ -490,9 +515,9 @@
         } catch (e) { toast("Mikrofon izni verilmedi"); }
       });
       $$("[data-up]", box).forEach(inp => inp.onchange = () => { const f = inp.files[0]; if (f) setAudio(+inp.dataset.up, f); });
-      $$("[data-pl]", box).forEach(b => b.onclick = () => { const a = new Audio(URL.createObjectURL(edited.scenes[+b.dataset.pl].userAudio)); a.play(); });
+      $$("[data-pl]", box).forEach(b => b.onclick = () => { const u = URL.createObjectURL(edited.scenes[+b.dataset.pl].userAudio); const a = new Audio(u); a.onended = a.onerror = () => URL.revokeObjectURL(u); a.play().catch(() => { }); });
       $$("[data-rm]", box).forEach(b => b.onclick = () => { delete edited.scenes[+b.dataset.rm].userAudio; delete edited.scenes[+b.dataset.rm].userDur; drawEditor(); });
-      $$("[data-q]", box).forEach(inp => inp.oninput = () => { const sc0 = edited.scenes[+inp.dataset.q]; const old = sc0.question; sc0.question = inp.value; const ta = inp.closest(".scene-edit").querySelector("textarea"); if (ta.value.includes(old)) { ta.value = ta.value.replace(old, inp.value); sc0.text = ta.value; } });
+      $$("[data-q]", box).forEach(inp => inp.oninput = () => { const sc0 = edited.scenes[+inp.dataset.q]; const old = sc0.question || ""; sc0.question = inp.value; const ta = inp.closest(".scene-edit").querySelector("textarea"); if (old && ta.value.includes(old)) { ta.value = ta.value.replace(old, inp.value); sc0.text = ta.value; } });
       $("#addS").onclick = () => { edited.scenes.push({ scene: "nur", cam: "push", text: "" }); drawEditor(); };
       let lp; $("#pvS").onclick = async () => { if (lp) { lp.stop(); lp = null; return; } const c = $("#pvC"); const [W, H] = Producer.dims(cfg.format, "720"); c.width = W / 2; c.height = H / 2; $("#pvW").style.display = "block";
         const b = $("#pvS"); b.disabled = true; b.textContent = "Hazırlanıyor…"; const list = edited.scenes.filter(s => s.text.trim());
@@ -524,7 +549,7 @@
       if (!job) { v.innerHTML = `<div class="page-h"><h1>Üretim</h1></div>${empty("Şu anda üretilen video yok.", `<div style="margin-top:12px"><a class="btn btn-gold btn-sm" href="#/studyo">Stüdyoya git</a></div>`)}`; return; }
       const done = job.stages.filter(s => s.st === "done" || s.st === "skip").length;
       v.innerHTML = `<div class="page-h"><h1>${job.status === "done" ? "Videon hazır" : job.status === "error" ? "Üretim durdu" : job.status === "server" ? "4K sunucuda üretiliyor" : "Video üretiliyor"}</h1><p>${esc(job.title)}</p></div>
-        <div class="box"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px"><span>${done}/${job.stages.length} aşama</span><span style="color:var(--dim)">${job.cfg.format} · ${job.cfg.quality}p</span></div>
+        <div class="box"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px"><span>${done}/${job.stages.length} aşama</span><span style="color:var(--dim)">${job.cfg.format} · ${job.cfg.quality === "4k" ? "4K" : job.cfg.quality + "p"}</span></div>
         <ul class="stages">${job.stages.map(s => `<li class="${s.st}"><span class="ic">${s.st === "done" ? "✓" : s.st === "err" ? "!" : s.st === "skip" ? "–" : ""}</span><span>${esc(s.l)}</span><small>${esc(s.note || (s.st === "wait" ? "Bekliyor" : ""))}</small></li>`).join("")}</ul></div>
         ${job.status === "running" && job.canvas ? `<div class="preview-stage" id="live" style="margin:0 16px;${job.cfg.format === "16:9" ? "aspect-ratio:16/9" : "aspect-ratio:9/16;max-width:280px;margin:0 auto"}"></div><p style="text-align:center;font-size:12px;color:var(--dim)">Canlı render görüntüsü</p>` : ""}
         ${job.status === "running" ? `<div class="notice info">Başka sayfalara geçebilirsin; üretim arka planda sürer. Render tarayıcıda gerçek zamanlı yapıldığı için uygulamayı/sekmeyi kapatma.</div><div class="pad"><button class="btn btn-ghost" id="cancel">İptal et</button></div>` : ""}
@@ -554,21 +579,30 @@
     cleanup.push(() => { if (rec.blob) URL.revokeObjectURL(url); URL.revokeObjectURL(vtt); });
     const all = await Store.allVideos().catch(() => []); const rel = all.filter(x => x.id !== rec.id).slice(0, 8);
     const topic = rec.topicId ? topicById(rec.topicId) : null; const relTopics = topic ? topic.c.topics.filter(x => x.id !== topic.t.id).slice(0, 6) : [];
-    const portrait = rec.h > rec.w; const ext = rec.mime.includes("mp4") ? "mp4" : "webm";
-    v.innerHTML = `<div class="player ${portrait ? "portrait" : ""}" id="pl"><video id="vid" playsinline preload="metadata" src="${url}" ${portrait ? "" : ""}><track kind="subtitles" srclang="tr" label="Türkçe" src="${vtt}"></video>
+    const portrait = rec.h > rec.w; rec.mime = rec.mime || (rec.blob?.type) || "video/mp4"; const ext = rec.mime.includes("webm") ? "webm" : "mp4";
+    if (!url) { v.innerHTML = empty("Bu videonun dosyasına ulaşılamadı (bulut bağlantısı yok)."); return; }
+    v.innerHTML = `<div class="player ${portrait ? "portrait" : ""}" id="pl"><video id="vid" playsinline preload="metadata" src="${esc(url)}"><track kind="subtitles" srclang="tr" label="Türkçe" src="${vtt}"></video>
       <div class="pctl"><div class="pbar" id="bar"><div class="tr"><div class="fill" id="fill"></div><div class="knob" id="knob"></div></div></div>
-      <div class="prow"><button class="pb" id="pp">${ICON.play}</button><button class="pb" id="mu">${ICON.vol}</button><span class="t" id="tm">0:00 / ${fmtT(rec.duration)}</span><span class="sp"></span><button class="pb" id="cc" title="Altyazı">${ICON.cc}</button><button class="pb" id="st" title="Ayarlar">${ICON.gear}</button><button class="pb" id="fs" title="Tam ekran">${ICON.full}</button></div></div></div>
+      <div class="prow"><button class="pb" id="pp">${ICON.play}</button><button class="pb" id="rw" title="10 sn geri">${ICON.rw}</button><button class="pb" id="ff" title="10 sn ileri">${ICON.ff}</button><button class="pb" id="mu">${ICON.vol}</button><span class="t" id="tm">0:00 / ${fmtT(rec.duration)}</span><span class="sp"></span><button class="pb" id="cc" title="Altyazı">${ICON.cc}</button><button class="pb" id="st" title="Ayarlar">${ICON.gear}</button><button class="pb" id="fs" title="Tam ekran">${ICON.full}</button></div></div></div>
       <div class="vmeta"><h1>${esc(rec.title)}</h1><div style="font-size:12.5px;color:var(--muted);margin-top:4px">${new Date(rec.createdAt).toLocaleDateString("tr-TR")} · ${rec.w}×${rec.h} · ${ext.toUpperCase()} · Ses: ${esc(rec.voice)} · ${statusLabel(rec.status)}</div>
-        <div class="acts"><button class="btn btn-ghost btn-sm" id="fav">${Store.isFav(rec.id) ? ICON.heartF : ICON.heart} Favori</button><button class="btn btn-ghost btn-sm" id="shr">${ICON.share} Paylaş</button><button class="btn btn-gold btn-sm" id="igB">📸 Instagram için hazırla</button><button class="btn btn-ghost btn-sm" id="phB">${ICON.dl} Fotoğraflar'a kaydet</button>${rec.url4k ? `<a class="btn btn-ghost btn-sm" href="${esc(rec.url4k)}" target="_blank" rel="noopener">${ICON.dl} 4K indir</a>` : ""}<a class="btn btn-ghost btn-sm" href="${url}" ${rec.blob ? "" : 'target="_blank" rel="noopener"'} download="SIRAC-${rec.title.replace(/[^\wğüşıöçĞÜŞİÖÇ -]/g, "").slice(0, 40).trim().replace(/\s+/g, "-")}.${ext}">${ICON.dl} İndir</a><button class="btn btn-ghost btn-sm" id="srcB">${ICON.book} Kaynaklar</button><button class="btn btn-ghost btn-sm" id="plB">${ICON.list} Listeye ekle</button><button class="btn btn-ghost btn-sm" id="rep">${ICON.flag} Bildir</button></div>
+        <div class="acts"><button class="btn btn-ghost btn-sm" id="fav">${Store.isFav(rec.id) ? ICON.heartF : ICON.heart} Favori</button><button class="btn btn-ghost btn-sm" id="shr">${ICON.share} Paylaş</button><button class="btn btn-gold btn-sm" id="igB">📸 Instagram için hazırla</button><button class="btn btn-ghost btn-sm" id="phB">${ICON.dl} Fotoğraflar'a kaydet</button>${rec.url4k ? `<a class="btn btn-ghost btn-sm" href="${esc(rec.url4k)}" target="_blank" rel="noopener">${ICON.dl} 4K indir</a>` : ""}<a class="btn btn-ghost btn-sm" href="${esc(url)}" ${rec.blob ? "" : 'target="_blank" rel="noopener"'} download="SIRAC-${rec.title.replace(/[^\wğüşıöçĞÜŞİÖÇ -]/g, "").slice(0, 40).trim().replace(/\s+/g, "-")}.${ext}">${ICON.dl} İndir</a><button class="btn btn-ghost btn-sm" id="srcB">${ICON.book} Kaynaklar</button><button class="btn btn-ghost btn-sm" id="plB">${ICON.list} Listeye ekle</button><button class="btn btn-ghost btn-sm" id="rep">${ICON.flag} Bildir</button></div>
         <div class="box" style="margin:0"><h3>Özet</h3><p style="margin:0;font-size:14px;color:#e2ddd0">${esc(topic ? topic.t.summary : (rec.script || []).map(s => s.text).join(" ").slice(0, 600))}</p></div></div>
       ${rel.length ? `<section class="sec"><div class="sec-h"><h2>İlgili <em>videolar</em></h2></div><div class="rail">${rel.map(videoCard).join("")}</div></section>` : ""}
       ${relTopics.length ? `<section class="sec"><div class="sec-h"><h2>Devam <em>konuları</em></h2></div><div class="rail">${relTopics.map(t => topicCard(t, topic.c)).join("")}</div></section>` : ""}`;
     const vid = $("#vid"), pl = $("#pl"); const tr = vid.textTracks[0]; if (tr) tr.mode = "hidden";
-    const pr = Store.progress(rec.id); if (pr && pr.t / pr.d < .95) vid.currentTime = pr.t;
+    // kaldığın yerden devam: Safari süre bilgisi gelmeden konumu yok sayar
+    const pr = Store.progress(rec.id); if (pr && pr.t > 3 && pr.t / pr.d < .95) { const go = () => { try { vid.currentTime = pr.t; } catch { } }; if (vid.readyState >= 1) go(); else vid.addEventListener("loadedmetadata", go, { once: true }); }
+    vid.onerror = () => { const n = document.createElement("div"); n.className = "notice"; n.innerHTML = rec.blob ? "Video bu tarayıcıda oynatılamadı. İndir düğmesiyle dosyayı kaydedip başka oynatıcıda açabilirsin." : `Video yüklenemedi. GitHub Pages yayını birkaç dakika sürebilir; biraz sonra tekrar dene.`; $(".vmeta")?.prepend(n); };
+    vid.onended = () => Store.setProgress(rec.id, vid.duration || rec.duration, vid.duration || rec.duration);
     const upd = () => { const p = vid.duration ? vid.currentTime / vid.duration : 0; $("#fill").style.width = p * 100 + "%"; $("#knob").style.left = p * 100 + "%"; $("#tm").textContent = `${fmtT(vid.currentTime)} / ${fmtT(isFinite(vid.duration) ? vid.duration : rec.duration)}`; };
     vid.ontimeupdate = () => { upd(); if (Math.floor(vid.currentTime) % 3 === 0) Store.setProgress(rec.id, vid.currentTime, vid.duration || rec.duration); };
     vid.onplay = () => $("#pp").innerHTML = ICON.pause; vid.onpause = () => $("#pp").innerHTML = ICON.play;
     $("#pp").onclick = () => vid.paused ? vid.play() : vid.pause(); vid.onclick = () => vid.paused ? vid.play() : vid.pause();
+    const skip = (d) => { vid.currentTime = Math.max(0, Math.min((vid.duration || rec.duration) - .1, vid.currentTime + d)); upd(); };
+    $("#rw").onclick = () => skip(-10); $("#ff").onclick = () => skip(10);
+    let lastTap = 0; vid.addEventListener("touchend", (e) => { const now = Date.now(); if (now - lastTap < 300) { const r = vid.getBoundingClientRect(); const x = e.changedTouches[0].clientX - r.left; skip(x < r.width / 2 ? -10 : 10); toast(x < r.width / 2 ? "⏪ 10 sn" : "10 sn ⏩", 900); e.preventDefault(); } lastTap = now; });
+    const onKey = (e) => { if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) return; if (e.key === " " || e.key === "k") { e.preventDefault(); vid.paused ? vid.play() : vid.pause(); } else if (e.key === "ArrowLeft" || e.key === "j") skip(-10); else if (e.key === "ArrowRight" || e.key === "l") skip(10); else if (e.key === "m") $("#mu").click(); else if (e.key === "f") $("#fs").click(); else if (e.key === "c") $("#cc").click(); };
+    document.addEventListener("keydown", onKey); cleanup.push(() => document.removeEventListener("keydown", onKey));
     $("#mu").onclick = () => { vid.muted = !vid.muted; $("#mu").innerHTML = vid.muted ? ICON.mute : ICON.vol; };
     $("#cc").onclick = () => { if (!tr) return; tr.mode = tr.mode === "showing" ? "hidden" : "showing"; $("#cc").classList.toggle("on", tr.mode === "showing"); toast(tr.mode === "showing" ? "Altyazı açık (video içine de gömülü olabilir)" : "Altyazı kapalı"); };
     const seek = (e) => { const r = $("#bar .tr").getBoundingClientRect(); const x = (e.touches ? e.touches[0].clientX : e.clientX); vid.currentTime = Math.max(0, Math.min(1, (x - r.left) / r.width)) * (vid.duration || rec.duration); };
@@ -680,7 +714,7 @@
 
   route(/^\/bildirimler$/, (v) => {
     const n = Store.get("notifs", []); Store.set("notifs", n.map(x => ({ ...x, read: true }))); bell();
-    const plan = Store.get("schedule", []).filter(s => s.date === new Date().toISOString().slice(0, 10) && s.st === "onayli");
+    const plan = Store.get("schedule", []).filter(s => s.date === Store.today() && s.st === "onayli");
     v.innerHTML = `<div class="page-h"><h1>Bildirimler</h1></div>${plan.length ? `<div class="list" style="margin-bottom:10px">${plan.map(s => `<div class="row" ${s.topic ? `data-go="#/konu/${s.topic}"` : ""}><div class="tx"><b>${esc(s.type)}: ${esc(s.title)}</b><span>Bugün yayında</span></div></div>`).join("")}</div>` : ""}${n.length ? `<div class="list">${n.map(x => `<div class="row"><div class="tx"><b>${esc(x.msg)}</b><span>${new Date(x.at).toLocaleString("tr-TR")}</span></div></div>`).join("")}</div>` : empty("Bildirim yok.")}`;
   });
 
@@ -835,7 +869,7 @@
     }
     if (tab === "plan") {
       const sch = Store.get("schedule", []);
-      ac.innerHTML = `<div class="pad form"><form class="form" id="sf"><div class="field"><label>Tarih</label><input name="d" type="date" required value="${new Date().toISOString().slice(0, 10)}"></div><div class="field"><label>Tür</label><select name="t">${["Günün kıssası", "Günün ayeti", "Günün hadisi", "Günün sahabesi", "Günün sorusu", "Günün ibretlik olayı", "İslam alimlerinden hayat dersleri"].map(x => `<option>${x}</option>`).join("")}</select></div><div class="field"><label>Konu</label><select name="k">${ALL().map(({ t }) => `<option value="${t.id}">${esc(t.title)}</option>`).join("")}</select></div><button class="btn btn-gold">Plana ekle</button></form>
+      ac.innerHTML = `<div class="pad form"><form class="form" id="sf"><div class="field"><label>Tarih</label><input name="d" type="date" required value="${Store.today()}"></div><div class="field"><label>Tür</label><select name="t">${["Günün kıssası", "Günün ayeti", "Günün hadisi", "Günün sahabesi", "Günün sorusu", "Günün ibretlik olayı", "İslam alimlerinden hayat dersleri"].map(x => `<option>${x}</option>`).join("")}</select></div><div class="field"><label>Konu</label><select name="k">${ALL().map(({ t }) => `<option value="${t.id}">${esc(t.title)}</option>`).join("")}</select></div><button class="btn btn-gold">Plana ekle</button></form>
         <div class="notice" style="margin:0">Yayın öncesi kaynak kontrolü ve editör onayı zorunludur: plan satırı "onaylı" olmadan kullanıcılara gösterilmez.</div></div>
         <div class="list" style="margin-top:12px">${sch.sort((a, b) => a.date.localeCompare(b.date)).map((s, i) => `<div class="row"><div class="tx"><b>${esc(s.date)} · ${esc(s.type)}</b><span>${esc(s.title)} · konu durumu: ${esc(Store.status(s.topic))}</span></div><button class="btn btn-sm ${s.st === "onayli" ? "btn-ghost" : "btn-gold"}" data-ap="${i}">${s.st === "onayli" ? "Onaylı ✓" : "Onayla"}</button><button class="btn btn-ghost btn-sm" data-rm="${i}">Sil</button></div>`).join("")}</div>`;
       $("#sf").onsubmit = (e) => { e.preventDefault(); const f = e.target; const r = topicById(f.k.value); Store.upd("schedule", [], a => [...a, { date: f.d.value, type: f.t.value, topic: f.k.value, title: r.t.title, st: "bekliyor" }]); render(); };

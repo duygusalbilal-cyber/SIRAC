@@ -153,7 +153,7 @@ const Scenes = (() => {
     x.save(); x.fillStyle = "#000"; x.fillRect(0, 0, W, H);
     x.translate(W / 2, H / 2); x.scale(sc, sc);
     if (image) { // üretilmiş görsel varsa Ken Burns
-      const r = Math.max(W / image.width, H / image.height) * 1.1; x.drawImage(image, -image.width * r / 2 + dx, -image.height * r / 2 + dy, image.width * r, image.height * r);
+      const r = Math.max(W / image.width, H / image.height) * 1.16; // pan/rise hareketinde kenarda siyah boşluk kalmasın x.drawImage(image, -image.width * r / 2 + dx, -image.height * r / 2 + dy, image.width * r, image.height * r);
       x.globalCompositeOperation = "soft-light"; x.fillStyle = "rgba(255,190,110,.18)"; x.fillRect(-W, -H, W * 2, H * 2); x.globalCompositeOperation = "source-over";
     } else {
       x.drawImage(L.bg, -BW / 2 + dx * .5, -BH / 2 + dy * .5);

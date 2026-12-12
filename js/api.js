@@ -21,14 +21,14 @@ const API = (() => {
   function parseRef(ref) { const [s, a] = ref.split(":"); const [a1, a2] = a.split("-").map(Number); return { s: +s, a1, a2: a2 || a1 }; }
   function refLabel(ref) { const p = parseRef(ref); return `${SURAHS[p.s - 1]} Suresi ${p.s}:${p.a1}${p.a2 !== p.a1 ? "-" + p.a2 : ""}`; }
   async function ayat(ref, max = 14) {
-    const ck = "ay." + ref; const c = cacheGet(ck); if (c) return c;
+    const ck = "ay2." + ref + "." + max; const c = cacheGet(ck); if (c) return c;
     const p = parseRef(ref); const lim = Math.min(p.a2 - p.a1 + 1, max);
     const q = `?offset=${p.a1 - 1}&limit=${lim}`;
     const [ar, tr] = await Promise.all([
       j(`https://api.alquran.cloud/v1/surah/${p.s}/quran-uthmani${q}`),
       j(`https://api.alquran.cloud/v1/surah/${p.s}/tr.diyanet${q}`)
     ]);
-    const out = ar.data.ayahs.map((x, i) => ({ s: p.s, n: x.numberInSurah, ar: x.text, tr: tr.data.ayahs[i]?.text || "" }));
+    const out = ar.data.ayahs.map((x, i) => ({ s: p.s, n: x.numberInSurah, g: x.number, ar: x.text, tr: tr.data.ayahs[i]?.text || "" }));
     const res = { ref, label: refLabel(ref), surah: SURAHS[p.s - 1], truncated: (p.a2 - p.a1 + 1) > lim, items: out };
     cacheSet(ck, res); return res;
   }
@@ -40,6 +40,11 @@ const API = (() => {
       return (r.data?.matches || []).slice(0, 12).map(m => ({ s: m.surah.number, n: m.numberInSurah, tr: m.text, label: `${SURAHS[m.surah.number - 1]} ${m.surah.number}:${m.numberInSurah}` }));
     } catch (e) { return []; }
   }
+
+  /* Ayet tilaveti (Mişari Raşid el-Afâsî, alquran.cloud ses CDN'i); g = ayetin Kur'an genelindeki sırası */
+  const recitation = (g) => `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${g}.mp3`;
+  // Eski sürüm önbelleği (ayet numarası içermiyordu) bir kez temizlenir
+  try { if (!Store.get("migr.ay2", false)) { Object.keys(localStorage).filter(k => k.startsWith("sirac.v1.c.ay.")).forEach(k => localStorage.removeItem(k)); Store.set("migr.ay2", true); } } catch { }
 
   /* ---------- HADİS (Sahîh-i Buhârî, Türkçe) ---------- */
   async function hadith(n) {
@@ -399,5 +404,5 @@ Bağlam:\n${context}`;
 Kurallar: 1) İlk satır merak uyandıran tek cümle (emoji en fazla 1). 2) 2-3 kısa cümlede konunun özü; uydurma bilgi, hadis numarası veya rivayet ekleme, yalnız verilen özete dayan. 3) "📖 Kaynak:" satırında yalnız verilen ayet referansları. 4) Son satırda izleyiciye düşündüren kısa bir soru. Etiket (#) yazma. Toplam 450 karakteri geçme. Yalnız açıklama metnini döndür.`;
     const r = await llm({ system: SYSTEM, prompt }); return r.text.trim();
   }
-  return { pagesVideo, pagesHas, caption, ghRepo, ghReady, ghCheck, submitRender, renderStatus, imgProvider, voice, ttsReady, geminiTTSModels, scanModels, scenePrompt, imageReady, geminiImageModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
+  return { recitation, pagesVideo, pagesHas, caption, ghRepo, ghReady, ghCheck, submitRender, renderStatus, imgProvider, voice, ttsReady, geminiTTSModels, scanModels, scenePrompt, imageReady, geminiImageModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
 })();

@@ -56,7 +56,8 @@ export default {
       if (url.pathname === "/tts") {
         if (!env.ELEVENLABS_API_KEY) return json({ error: "ELEVENLABS_API_KEY tanımlı değil" }, 501);
         const text = String(body.text || "").slice(0, 1200); if (!text) return json({ error: "metin yok" }, 400);
-        const voice = body.voice || env.ELEVENLABS_VOICE_ID;
+        const voice = /^[A-Za-z0-9]{8,40}$/.test(String(body.voice || "")) ? body.voice : env.ELEVENLABS_VOICE_ID;
+        if (!voice) return json({ error: "ELEVENLABS_VOICE_ID tanımlı değil" }, 501);
         const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, { method: "POST", headers: { "xi-api-key": env.ELEVENLABS_API_KEY, "Content-Type": "application/json", "Accept": "audio/mpeg" },
           body: JSON.stringify({ text, model_id: env.ELEVENLABS_MODEL || "eleven_multilingual_v2", language_code: "tr", voice_settings: VOICE_STYLES[body.style] || VOICE_STYLES.kalin }) });
         if (!r.ok) return json({ error: "ElevenLabs: " + (await r.text()).slice(0, 300) }, 502);

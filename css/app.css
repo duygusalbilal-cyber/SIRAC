@@ -295,3 +295,7 @@ html,body{max-width:100%;overflow-x:hidden}
 .cover-bar .tx b{display:block;color:var(--text);font-size:14px}
 .cover-bar .bar{height:4px;border-radius:4px;background:rgba(255,255,255,.08);margin-top:6px;overflow:hidden}.cover-bar .bar i{display:block;height:100%;background:var(--gold)}
 .own-voice .rec-row [data-rec]{background:linear-gradient(135deg,#ffe2a0,#d9a043);color:#1b1305;border:0;font-size:14px;padding:10px 14px}
+/* tilavet: okunan ayet vurgusu */
+.ayah.reciting{background:linear-gradient(90deg,rgba(230,184,92,.10),transparent);border-radius:10px;padding-left:10px;padding-right:10px;transition:background .3s}
+.topic-nav .btn{gap:6px}
+.topic-nav .btn svg{width:16px;height:16px;flex:none}

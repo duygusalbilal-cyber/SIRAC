@@ -8,11 +8,12 @@
 | Hareketli açılış, 192×192 ikon, PWA (ana ekrana eklenebilir) | ✅ |
 | Ana sayfa, kategoriler (A–G, 110 konu), konu sayfaları | ✅ |
 | Kur'an ayetleri (Arapça + Diyanet meali) — api.alquran.cloud | ✅ canlı |
+| Ayet tilaveti (Mişari Raşid el-Afâsî) — tek ayet veya sırayla tümü | ✅ canlı |
 | Günün ayeti / hadisi (Sahîh-i Buhârî, Türkçe) | ✅ canlı |
 | Akıllı arama: kütüphane + Kur'an meali araması + video oluşturma | ✅ |
 | Video motoru: senaryo → sahneler → müzik → altyazı → **gerçek MP4/WebM** | ✅ tarayıcıda |
 | **Kendi sesinle anlatım** (sahne başına mikrofon kaydı veya ses dosyası, kalınlaştırma efekti) | ✅ |
-| Video oynatıcı (hız, altyazı, tam ekran, paylaş, indir, kaynaklar) | ✅ |
+| Video oynatıcı (hız, altyazı, ±10 sn, çift dokunuş, klavye kısayolları, kaldığın yerden devam, paylaş, indir) | ✅ |
 | Hesap, favoriler, geçmiş, oynatma listeleri, bildirimler, içerik bildirme | ✅ cihaz içinde |
 | Yönetici paneli (uzman onayı, yayın planı, şikâyet, maliyet takibi) | ✅ cihaz içinde |
 
