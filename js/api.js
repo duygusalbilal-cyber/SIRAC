@@ -49,7 +49,9 @@ const API = (() => {
   /* ---------- HADİS (Sahîh-i Buhârî, Türkçe) ---------- */
   async function hadith(n) {
     const ck = "hd." + n; const c = cacheGet(ck); if (c) return c;
-    const r = await j(`https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/tur-bukhari/${n}.json`);
+    // jsDelivr bazı ağlarda/DNS filtrelerinde engelli olabiliyor: sırayla yedek adresleri dene
+    const urls = [`https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/tur-bukhari/${n}.min.json`, `https://fastly.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/tur-bukhari/${n}.min.json`, `https://raw.githubusercontent.com/fawazahmed0/hadith-api/1/editions/tur-bukhari/${n}.json`];
+    let r, last; for (const u of urls) { try { r = await j(u); break; } catch (e) { last = e; } } if (!r) throw last;
     const h = (r.hadiths || [])[0];
     if (!h || !h.text || h.text.length < 25) throw new Error("boş");
     const out = { n: h.hadithnumber || n, text: h.text, book: "Sahîh-i Buhârî", grade: "Sahih", ref: h.reference ? `Kitap ${h.reference.book}, Hadis ${h.reference.hadith}` : "" };
