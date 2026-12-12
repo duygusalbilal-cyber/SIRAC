@@ -138,7 +138,10 @@ run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=0x0507
 clips.append(o)
 
 # Birleştir + ses
-lst = tfile("".join(f"file '{c}'\n" for c in clips), "list.txt")
+# Not: tfile() satır sonlarını siler (drawtext için); concat listesi satır satır olmalı, yoksa yalnız ilk sahne alınır
+lst = os.path.join(tmp, "list.txt")
+with open(lst, "w", encoding="utf-8") as f:
+    f.write("".join(f"file '{c}'\n" for c in clips))
 silent = os.path.join(tmp, "video.mp4")
 run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", silent])
 audio = os.path.join(d, J.get("audio", "audio.wav"))
@@ -152,4 +155,12 @@ small = os.environ.get("SMALL_OUT") or out.replace("4K", "1080").replace(".mp4",
 sw, sh = (1080, 1920) if PORTRAIT else (1920, 1080)
 run(["ffmpeg", "-y", "-loglevel", "error", "-i", out, "-vf", f"scale={sw}:{sh}:flags=lanczos,{TAIL}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
      "-profile:v", "high", "-level", "4.1", "-pix_fmt", "yuv420p", *COLOR, "-c:a", "copy", "-movflags", "+faststart", small])
+def dur(p):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p], capture_output=True, text=True)
+    try: return float(r.stdout.strip())
+    except ValueError: return 0.0
+expect = sum(max(1.0, float(s["dur"])) for s in J["scenes"]) + E
+got = dur(out)
+if got < expect - 1.5:
+    sys.exit(f"HATA: video {got:.1f} sn, beklenen {expect:.1f} sn (birleştirme eksik)")
 print("OK", out, os.path.getsize(out) // 1048576, "MB ·", small, os.path.getsize(small) // 1048576, "MB")
