@@ -39,14 +39,26 @@ jobs:
             d=$(dirname "$j"); id=$(basename "$d")
             echo "::group::Render $id"
             if python3 render/render.py "$d" "SIRAC-4K-$id.mp4"; then
+              mkdir -p out-videos && cp "SIRAC-1080-$id.mp4" "out-videos/$id.mp4"
               title=$(python3 -c "import json,sys;print(json.load(open('$j',encoding='utf-8')).get('title','SİRÂC'))")
-              gh release create "render-$id" "SIRAC-4K-$id.mp4" --title "SİRÂC 4K · $title" --notes "SİRÂC otomatik 4K render · $id" --target "$GITHUB_SHA" || echo "release-failed $id"
+              gh release create "render-$id" "SIRAC-4K-$id.mp4" "SIRAC-1080-$id.mp4" --title "SİRÂC 4K · $title" --notes "SİRÂC otomatik 4K render · $id" --target "$GITHUB_SHA" || echo "release-failed $id"
             else
               gh release create "render-$id-hata" --title "Render hatası · $id" --notes "Render başarısız oldu" --target "$GITHUB_SHA" || true
               echo "::error::render failed $id"
             fi
             echo "::endgroup::"
           done
+
+      - name: 1080p sürümü siteye ekle (uygulama içinde oynatma/paylaşım için)
+        if: always()
+        run: |
+          [ -d out-videos ] || exit 0
+          git config user.name "sirac-render"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q origin main
+          git worktree add -q ../mainwt origin/main
+          mkdir -p ../mainwt/videos && cp out-videos/*.mp4 ../mainwt/videos/
+          cd ../mainwt && git add videos && git commit -qm "Video eklendi [skip ci]" && git push -q origin HEAD:main || echo "push-failed"
 
       - name: Girdileri temizle
         if: always()

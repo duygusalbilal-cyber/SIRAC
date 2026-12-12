@@ -21,14 +21,14 @@ const API = (() => {
   function parseRef(ref) { const [s, a] = ref.split(":"); const [a1, a2] = a.split("-").map(Number); return { s: +s, a1, a2: a2 || a1 }; }
   function refLabel(ref) { const p = parseRef(ref); return `${SURAHS[p.s - 1]} Suresi ${p.s}:${p.a1}${p.a2 !== p.a1 ? "-" + p.a2 : ""}`; }
   async function ayat(ref, max = 14) {
-    const ck = "ay." + ref; const c = cacheGet(ck); if (c) return c;
+    const ck = "ay2." + ref + "." + max; const c = cacheGet(ck); if (c) return c;
     const p = parseRef(ref); const lim = Math.min(p.a2 - p.a1 + 1, max);
     const q = `?offset=${p.a1 - 1}&limit=${lim}`;
     const [ar, tr] = await Promise.all([
       j(`https://api.alquran.cloud/v1/surah/${p.s}/quran-uthmani${q}`),
       j(`https://api.alquran.cloud/v1/surah/${p.s}/tr.diyanet${q}`)
     ]);
-    const out = ar.data.ayahs.map((x, i) => ({ s: p.s, n: x.numberInSurah, ar: x.text, tr: tr.data.ayahs[i]?.text || "" }));
+    const out = ar.data.ayahs.map((x, i) => ({ s: p.s, n: x.numberInSurah, g: x.number, ar: x.text, tr: tr.data.ayahs[i]?.text || "" }));
     const res = { ref, label: refLabel(ref), surah: SURAHS[p.s - 1], truncated: (p.a2 - p.a1 + 1) > lim, items: out };
     cacheSet(ck, res); return res;
   }
@@ -41,10 +41,17 @@ const API = (() => {
     } catch (e) { return []; }
   }
 
+  /* Ayet tilaveti (Mişari Raşid el-Afâsî, alquran.cloud ses CDN'i); g = ayetin Kur'an genelindeki sırası */
+  const recitation = (g) => `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${g}.mp3`;
+  // Eski sürüm önbelleği (ayet numarası içermiyordu) bir kez temizlenir
+  try { if (!Store.get("migr.ay2", false)) { Object.keys(localStorage).filter(k => k.startsWith("sirac.v1.c.ay.")).forEach(k => localStorage.removeItem(k)); Store.set("migr.ay2", true); } } catch { }
+
   /* ---------- HADİS (Sahîh-i Buhârî, Türkçe) ---------- */
   async function hadith(n) {
     const ck = "hd." + n; const c = cacheGet(ck); if (c) return c;
-    const r = await j(`https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/tur-bukhari/${n}.json`);
+    // jsDelivr bazı ağlarda/DNS filtrelerinde engelli olabiliyor: sırayla yedek adresleri dene
+    const urls = [`https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/tur-bukhari/${n}.min.json`, `https://fastly.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/tur-bukhari/${n}.min.json`, `https://raw.githubusercontent.com/fawazahmed0/hadith-api/1/editions/tur-bukhari/${n}.json`];
+    let r, last; for (const u of urls) { try { r = await j(u); break; } catch (e) { last = e; } } if (!r) throw last;
     const h = (r.hadiths || [])[0];
     if (!h || !h.text || h.text.length < 25) throw new Error("boş");
     const out = { n: h.hadithnumber || n, text: h.text, book: "Sahîh-i Buhârî", grade: "Sahih", ref: h.reference ? `Kitap ${h.reference.book}, Hadis ${h.reference.hadith}` : "" };
@@ -271,23 +278,31 @@ Bağlam:\n${context}`;
   /* ---------- Pollinations.ai: ücretsiz FLUX görselleri ---------- */
   let lastPoll = 0;
   async function pollImage(prompt, aspect) {
-    const s = Store.settings(); const key = (s.pollKey || "").trim();
-    const [w, h] = aspect === "16:9" ? [1920, 1080] : [1080, 1920];
-    const gap = key ? 2500 : 16000; const wait = lastPoll + gap - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait));
-    lastPoll = Date.now();
+    const s = Store.settings(); let key = (s.pollKey || "").trim();
+    if (key && Store.get("pollKeyEmptyUntil", 0) > Date.now()) key = ""; // kredisi bitmiş anahtar: ücretsiz yola geç
+    // FLUX boyutları 16'nın katı olmalı; büyük boyut başarısız olursa küçükle yeniden dene
+    const sizes = aspect === "16:9" ? [[1920, 1088], [1344, 768]] : [[1088, 1920], [768, 1344]];
     const p = encodeURIComponent(prompt.slice(0, 900)); const seed = Math.floor(Math.random() * 1e9);
-    const url = key ? `https://gen.pollinations.ai/image/${p}?width=${w}&height=${h}&model=flux&nologo=true&seed=${seed}&key=${encodeURIComponent(key)}`
-                    : `https://image.pollinations.ai/prompt/${p}?width=${w}&height=${h}&model=flux&nologo=true&seed=${seed}`;
+    const mk = (k, w, h) => k ? `https://gen.pollinations.ai/image/${p}?width=${w}&height=${h}&model=flux&nologo=true&seed=${seed}&key=${encodeURIComponent(k)}`
+                              : `https://image.pollinations.ai/prompt/${p}?width=${w}&height=${h}&model=flux&nologo=true&seed=${seed}`;
     let lastErr;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
+      const gap = key ? 2500 : 16000; const wait = lastPoll + gap - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait));
+      lastPoll = Date.now();
+      const [w, h] = sizes[i === 0 || (i === 1 && !key) ? 0 : 1];
       try {
-        const r = await fetch(url);
+        const r = await fetch(mk(key, w, h));
+        if (key && (r.status === 402 || r.status === 401 || r.status === 403)) {
+          // 402: anahtarın pollen bakiyesi bitti → 6 saat boyunca anahtarsız ücretsiz yolu kullan
+          Store.set("pollKeyEmptyUntil", Date.now() + 6 * 3600e3); Store.set("pollKeyMsg", r.status === 402 ? "Pollinations anahtarının kredisi (pollen) bitti; ücretsiz anahtarsız moda geçildi." : "Pollinations anahtarı geçersiz; ücretsiz anahtarsız moda geçildi.");
+          key = ""; lastErr = new Error("HTTP " + r.status); continue;
+        }
         if (r.status === 429) { lastErr = new Error("HTTP 429"); await new Promise(res => setTimeout(res, 16000)); continue; }
         if (!r.ok) throw new Error("HTTP " + r.status);
         const b = await r.blob(); if (!/^image\//.test(b.type) || b.size < 5000) throw new Error("geçersiz görsel");
         Store.track("images"); lastPoll = Date.now();
         return URL.createObjectURL(b);
-      } catch (e) { lastErr = e; if (/Failed to fetch|NetworkError|Load failed/i.test(e.message)) break; await new Promise(res => setTimeout(res, 4000)); }
+      } catch (e) { lastErr = e; if (/Failed to fetch|NetworkError|Load failed/i.test(e.message) && i > 1) break; await new Promise(res => setTimeout(res, 2000)); }
     }
     throw new Error(/429/.test(lastErr?.message) ? "Pollinations yoğun, biraz sonra dene" : "Pollinations görseli alınamadı: " + (lastErr?.message || ""));
   }
@@ -369,9 +384,15 @@ Bağlam:\n${context}`;
     await gh("/git/refs/heads/renders", { method: "PATCH", body: JSON.stringify({ sha: c.sha, force: true }) });
     return c.sha;
   }
+  const pagesVideo = (id) => new URL(`videos/${id}.mp4`, location.href.split("#")[0]).href;
+  async function pagesHas(id) { try { const r = await fetch(pagesVideo(id), { method: "HEAD", cache: "no-store" }); return r.ok; } catch { return false; } }
   async function renderStatus(id, sha) {
     const rel = await gh(`/releases/tags/render-${id}`, { allow404: true });
-    if (rel && rel.assets?.length) { const a = rel.assets.find(x => /\.mp4$/i.test(x.name)) || rel.assets[0]; return { state: "done", url: a.browser_download_url, size: a.size }; }
+    if (rel && rel.assets?.length) {
+      const a4 = rel.assets.find(x => /4K/i.test(x.name)) || rel.assets[0];
+      if (await pagesHas(id)) return { state: "done", url: pagesVideo(id), url4k: a4.browser_download_url, size: a4.size };
+      return { state: "publishing", url4k: a4.browser_download_url, size: a4.size };
+    }
     const bad = await gh(`/releases/tags/render-${id}-hata`, { allow404: true }); if (bad) return { state: "failed" };
     const runs = await gh(`/actions/runs?branch=renders&per_page=20`, { allow404: true }).catch(() => null);
     const run = runs?.workflow_runs?.find(r => r.head_sha === sha);
@@ -380,5 +401,10 @@ Bağlam:\n${context}`;
     return { state: run.status === "in_progress" ? "running" : "queued", url: run.html_url };
   }
 
-  return { ghRepo, ghReady, ghCheck, submitRender, renderStatus, imgProvider, voice, ttsReady, geminiTTSModels, scanModels, scenePrompt, imageReady, geminiImageModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
+  async function caption(title, summary, refs) {
+    const prompt = `Bir Instagram Reels videosu için Türkçe açıklama yaz. Konu: "${title}". Özet: ${summary}\nKaynak ayetler: ${refs.join(", ") || "-"}.
+Kurallar: 1) İlk satır merak uyandıran tek cümle (emoji en fazla 1). 2) 2-3 kısa cümlede konunun özü; uydurma bilgi, hadis numarası veya rivayet ekleme, yalnız verilen özete dayan. 3) "📖 Kaynak:" satırında yalnız verilen ayet referansları. 4) Son satırda izleyiciye düşündüren kısa bir soru. Etiket (#) yazma. Toplam 450 karakteri geçme. Yalnız açıklama metnini döndür.`;
+    const r = await llm({ system: SYSTEM, prompt }); return r.text.trim();
+  }
+  return { recitation, pagesVideo, pagesHas, caption, ghRepo, ghReady, ghCheck, submitRender, renderStatus, imgProvider, voice, ttsReady, geminiTTSModels, scanModels, scenePrompt, imageReady, geminiImageModels, ayat, refLabel, parseRef, searchQuran, hadith, dailyAyah, dailyHadith, daySeed, aiReady, workerReady, ask, script, tts, image, workerHealth, SCENE_IDS };
 })();
