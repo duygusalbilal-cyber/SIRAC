@@ -17,13 +17,15 @@ const Producer = (() => {
     return c.find(m => { try { return MediaRecorder.isTypeSupported(m); } catch { return false; } }) || "";
   }
   function dims(format, q) { if (q === "4k") return format === "16:9" ? [1920, 1080] : [1080, 1920]; const big = q === "1080"; return format === "16:9" ? (big ? [1920, 1080] : [1280, 720]) : (big ? [1080, 1920] : [720, 1280]); }
+  // "Hz.", "s.a.v.", "vb." gibi kısaltmalar cümle sonu sayılmaz (altyazıda "Hz." ayrı satıra düşüp kayboluyordu)
+  const ABBR = /^(hz|hzr|hazret|a\.s|s\.a\.v|s\.a|r\.a|r\.anh|k\.s|vb|vs|bkz|dr|prof|doç|m\.ö|m\.s|h|sav)\.$/i;
   function words(t) { return t.trim().split(/\s+/).length; }
-  function chunks(text, maxW = 8) { const w = text.split(/\s+/); const out = []; let cur = []; for (const x of w) { cur.push(x); if (cur.length >= maxW || /[.!?…:;]$/.test(x) && cur.length >= 4) { out.push(cur.join(" ")); cur = []; } } if (cur.length) out.push(cur.join(" ")); return out; }
+  function chunks(text, maxW = 8) { const w = text.split(/\s+/); const out = []; let cur = []; for (const x of w) { cur.push(x); if (cur.length >= maxW || /[.!?…:;]$/.test(x) && !ABBR.test(x) && cur.length >= 4) { out.push(cur.join(" ")); cur = []; } } if (cur.length) out.push(cur.join(" ")); return out; }
   const fmt = (s) => { const h = String(Math.floor(s / 3600)).padStart(2, "0"), m = String(Math.floor(s % 3600 / 60)).padStart(2, "0"), sec = (s % 60).toFixed(3).padStart(6, "0"); return `${h}:${m}:${sec}`; };
 
   /* Senaryo şablonu (AI bağlı değilken): yalnız doğrulanmış kütüphane metninden kurulur, yeni bilgi üretmez */
   function templateScript(topic, ayahs) {
-    const sents = topic.summary.match(/[^.!?]+[.!?]+/g) || [topic.summary];
+    const sents = splitSentences(topic.summary);
     const cats = CATEGORIES.find(c => c.topics.includes(topic)); const sc = topic.scene || cats?.scene || "nur";
     const scenes = [{ scene: sc === "nur" ? "gece" : sc, cam: "push", text: `${topic.title}. ${topic.sub}.` }];
     let buf = "";
@@ -134,13 +136,15 @@ const Producer = (() => {
     async duration(blob) { try { const a = new Audio(); a.preload = "metadata"; a.src = URL.createObjectURL(blob); const d = await new Promise(r => { a.onloadedmetadata = () => r(isFinite(a.duration) ? a.duration : 0); a.onerror = () => r(0); setTimeout(() => r(0), 4000); }); if (d) return d; } catch { } try { const ac = new (window.AudioContext || window.webkitAudioContext)(); const b = await ac.decodeAudioData(await blob.arrayBuffer()); ac.close?.(); return b.duration; } catch { return 0; } }
   };
   /* Önizleme için sahneleri hazırla: gerçekçi görsel + anlatıcı sesi (paralel) */
-  async function prepare(scenes, { aspect = "16:9", style, onProgress, noVoice = false } = {}) {
+  async function prepare(scenes, { aspect = "16:9", style, onProgress, noVoice = false, ctl = null } = {}) {
     style = style || Store.settings().voiceStyle || "kalin";
     const out = scenes.map(s => ({ ...s })); let ni = 0, nv = 0, errs = [];
     const tot = out.length; const rep = () => onProgress && onProgress({ img: ni, voice: nv, total: tot, errs });
-    const imgs = (async () => { if (!API.imageReady()) return; for (const s of out) { if (s.img) { ni++; continue; } try { s.img = await Assets.image(s, aspect); } catch (e) { errs.push("Görsel: " + e.message); if (/kota|faturalandırma|görünmüyor|alınamadı/.test(e.message)) break; } ni++; rep(); } })();
-    const vos = (async () => { if (!API.ttsReady() || noVoice) return; for (const s of out) { if (s.userAudio) { nv++; continue; } try { s.userAudio = await Assets.voice(s, style); s.userDur = await Assets.duration(s.userAudio); s.aiVoice = true; } catch (e) { errs.push("Ses: " + e.message); if (/kota|görünmüyor/.test(e.message)) break; } nv++; rep(); } })();
-    rep(); await Promise.all([imgs, vos]); return { scenes: out, errs };
+    const imgs = (async () => { if (!API.imageReady()) return; for (const s of out) { if (ctl?.skip) return; if (s.img) { ni++; continue; } try { s.img = await Assets.image(s, aspect); } catch (e) { errs.push("Görsel: " + e.message); if (/kota|faturalandırma|görünmüyor|alınamadı/.test(e.message)) break; } ni++; rep(); } })();
+    const vos = (async () => { if (!API.ttsReady() || noVoice) return; for (const s of out) { if (ctl?.skip) return; if (s.userAudio) { nv++; continue; } try { s.userAudio = await Assets.voice(s, style); s.userDur = await Assets.duration(s.userAudio); s.aiVoice = true; } catch (e) { errs.push("Ses: " + e.message); if (/kota|görünmüyor/.test(e.message)) break; } nv++; rep(); } })();
+    // "Beklemeden başlat": hazır olanlarla hemen dön (eksik sahneler kodla çizilir)
+    const skipP = ctl ? new Promise(r => { ctl.go = () => { ctl.skip = true; r(); }; }) : null;
+    rep(); await Promise.race([Promise.all([imgs, vos]), ...(skipP ? [skipP] : [])]); return { scenes: out.map(s => ({ ...s })), errs, skipped: !!ctl?.skip };
   }
 
   /* ---------- Ana üretim hattı ---------- */
@@ -351,4 +355,12 @@ function findTopics(q) {
   const res = [];
   CATEGORIES.forEach(c => c.topics.forEach(t => { const hay = n(t.title + " " + t.sub + " " + c.name); const body = n(t.summary); let s = 0; qq.forEach(w => { if (hay.includes(w)) s += 5; else if (body.includes(w)) s += 1; }); if (s) res.push({ ...t, cat: c, score: s, _ref: t }); }));
   return res.sort((a, b) => b.score - a.score);
+}
+
+/* Metni cümlelere böler; "Hz. Âdem", "s.a.v." gibi kısaltmalarda bölmez */
+function splitSentences(text) {
+  const parts = String(text || "").trim().split(/(?<=[.!?…])\s+/); const out = [];
+  const abbr = /(^|\s)(Hz|Hzr|Hazret|a\.s|s\.a\.v|s\.a|r\.a|vb|vs|bkz|Dr|Prof|M\.Ö|M\.S)\.$/i;
+  for (const p of parts) { if (out.length && abbr.test(out[out.length - 1])) out[out.length - 1] += " " + p; else if (p) out.push(p); }
+  return out.length ? out : [String(text || "")];
 }

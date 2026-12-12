@@ -302,7 +302,7 @@ Bağlam:\n${context}`;
         const b = await r.blob(); if (!/^image\//.test(b.type) || b.size < 5000) throw new Error("geçersiz görsel");
         Store.track("images"); lastPoll = Date.now();
         return URL.createObjectURL(b);
-      } catch (e) { lastErr = e; if (/Failed to fetch|NetworkError|Load failed/i.test(e.message) && i > 1) break; await new Promise(res => setTimeout(res, 2000)); }
+      } catch (e) { lastErr = e; if (/Failed to fetch|NetworkError|Load failed/i.test(e.message)) { lastPoll = 0; if (i >= 1 || navigator.onLine === false) break; } await new Promise(res => setTimeout(res, 2000)); }
     }
     throw new Error(/429/.test(lastErr?.message) ? "Pollinations yoğun, biraz sonra dene" : "Pollinations görseli alınamadı: " + (lastErr?.message || ""));
   }

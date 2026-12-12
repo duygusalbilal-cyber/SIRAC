@@ -177,8 +177,8 @@
       <div class="daily-grid">
         <div class="daily" id="dAyet"><div class="k">Günün ayeti</div><div class="skel" style="width:70%"></div><div class="skel"></div><div class="skel" style="width:85%"></div></div>
         <div class="daily" id="dHadis"><div class="k">Günün hadisi</div><div class="skel"></div><div class="skel" style="width:80%"></div></div>
-        <div class="daily"><div class="k">Günün kıssası</div><h3>${esc(dk.title)}</h3><div class="tr">${esc(dk.summary.split(/(?<=\.)\s/).slice(0, 2).join(" "))}</div><div class="acts"><button class="btn btn-gold btn-sm" data-go="#/konu/${dk.id}">${ICON.film} İzle / Oluştur</button><button class="btn btn-ghost btn-sm" data-act="speak" data-text="${esc(dk.summary)}">${ICON.speaker} Dinle</button></div></div>
-        <div class="daily"><div class="k">Günün sahabesi</div><h3>${esc(ds.title)} <span class="pill gold">${esc(ds.sub)}</span></h3><div class="tr">${esc(ds.summary.split(/(?<=\.)\s/).slice(0, 2).join(" "))}</div><div class="acts"><button class="btn btn-gold btn-sm" data-go="#/konu/${ds.id}">Hayatını keşfet</button></div></div>
+        <div class="daily"><div class="k">Günün kıssası</div><h3>${esc(dk.title)}</h3><div class="tr">${esc(splitSentences(dk.summary).slice(0, 2).join(" "))}</div><div class="acts"><button class="btn btn-gold btn-sm" data-go="#/konu/${dk.id}">${ICON.film} İzle / Oluştur</button><button class="btn btn-ghost btn-sm" data-act="speak" data-text="${esc(dk.summary)}">${ICON.speaker} Dinle</button></div></div>
+        <div class="daily"><div class="k">Günün sahabesi</div><h3>${esc(ds.title)} <span class="pill gold">${esc(ds.sub)}</span></h3><div class="tr">${esc(splitSentences(ds.summary).slice(0, 2).join(" "))}</div><div class="acts"><button class="btn btn-gold btn-sm" data-go="#/konu/${ds.id}">Hayatını keşfet</button></div></div>
         <div class="daily"><div class="k">Günün sorusu</div><h3>${esc(dq)}</h3><div class="acts"><button class="btn btn-gold btn-sm" data-go="#/sor?q=${encodeURIComponent(dq)}">${ICON.spark} SİRÂC AI cevaplasın</button></div></div>
       </div></section>
 
@@ -271,9 +271,9 @@
       if (Store.get("askIntro", true)) sc = Producer.withQuestion(sc, Producer.questionFor(t));
       const wrap = $("#pvWrap"); wrap.style.display = "block"; wrap.style.position = "relative"; wrap.scrollIntoView({ behavior: "smooth", block: "center" });
       let ov = $("#pvOv"); if (!ov) { ov = document.createElement("div"); ov.id = "pvOv"; ov.style.cssText = "position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:rgba(5,7,13,.78);font-size:13.5px;padding:16px;z-index:2"; wrap.appendChild(ov); }
-      ov.style.display = "grid"; ov.innerHTML = `<div><div class="typing"><i></i><i></i><i></i></div><div id="pvSt" style="margin-top:10px">Sahneler hazırlanıyor…</div></div>`;
-      const btn = $("#prev", v); btn.disabled = true;
-      const prep = await Producer.prepare(sc.scenes, { aspect: "16:9", onProgress: (p) => { const e = $("#pvSt"); if (e) e.innerHTML = `${API.imageReady() ? `Gerçekçi görseller ${p.img}/${p.total}` : ""}${API.ttsReady() ? `<br>Anlatıcı sesi ${p.voice}/${p.total}` : ""}<br><span style="color:var(--dim);font-size:12px">İlk seferde biraz sürer; sonra cihazda saklanır, anında açılır.</span>` } });
+      ov.style.display = "grid"; ov.innerHTML = `<div><div class="typing"><i></i><i></i><i></i></div><div id="pvSt" style="margin-top:10px">Sahneler hazırlanıyor…</div><button class="btn btn-ghost btn-sm" id="pvSkip" style="margin-top:12px">Beklemeden başlat</button></div>`;
+      const btn = $("#prev", v); btn.disabled = true; const ctl = {}; $("#pvSkip").onclick = () => ctl.go?.();
+      const prep = await Producer.prepare(sc.scenes, { aspect: "16:9", ctl, onProgress: (p) => { const e = $("#pvSt"); if (e) e.innerHTML = `${API.imageReady() ? `Gerçekçi görseller ${p.img}/${p.total}` : ""}${API.ttsReady() ? `<br>Anlatıcı sesi ${p.voice}/${p.total}` : ""}<br><span style="color:var(--dim);font-size:12px">İlk seferde biraz sürer; sonra cihazda saklanır, anında açılır.</span>` } });
       btn.disabled = false; if (!wrap.isConnected) return; ov.style.display = "none";
       lp = Producer.livePreview($("#pv"), prep.scenes, sc.title, { onEnd: () => { lp = null; } });
       Store.setProgress("t:" + t.id, 1, 2);
@@ -360,7 +360,7 @@
       for (const t of tops.slice(0, 1)) for (const r of (t.ayat || []).slice(0, 2)) { try { const a = await API.ayat(r, 5); a.items.forEach(it => ctx += `\n[${a.surah} ${it.s}:${it.n}] ${it.tr}`); } catch { } }
       const qrec = { q: question, mode, at: Date.now() };
       if (!API.aiReady()) {
-        ans.innerHTML = `<div class="md"><h3>Kütüphaneden ilgili içerikler</h3>${tops.length ? `<ul>${tops.map(t => `<li><a href="#/konu/${t.id}"><b>${esc(t.title)}</b></a> — ${esc(t.summary.split(/(?<=\.)\s/)[0])}</li>`).join("")}</ul>` : "<p>Kütüphanede doğrudan eşleşen konu yok.</p>"}
+        ans.innerHTML = `<div class="md"><h3>Kütüphaneden ilgili içerikler</h3>${tops.length ? `<ul>${tops.map(t => `<li><a href="#/konu/${t.id}"><b>${esc(t.title)}</b></a> — ${esc(splitSentences(t.summary)[0])}</li>`).join("")}</ul>` : "<p>Kütüphanede doğrudan eşleşen konu yok.</p>"}
           <h3>Kur'an'da geçen ilgili ayetler</h3>${qr.length ? qr.slice(0, 5).map(x => `<blockquote>${esc(x.tr)}<br><b style="color:var(--gold)">${esc(x.label)}</b></blockquote>`).join("") : "<p>Mealde kelime eşleşmesi bulunamadı.</p>"}
           <p style="color:var(--dim);font-size:12.5px">Yorumlu, karşılaştırmalı cevap için yapay zekâ bağlantısı gerekir.</p></div><div class="acts"><a class="btn btn-gold btn-sm" href="#/ayarlar">SİRÂC AI'yı bağla</a></div>`;
         qrec.a = "(AI bağlı değil — kütüphane sonuçları)"; Store.addQuestion(qrec); return;
@@ -519,11 +519,12 @@
       $$("[data-rm]", box).forEach(b => b.onclick = () => { delete edited.scenes[+b.dataset.rm].userAudio; delete edited.scenes[+b.dataset.rm].userDur; drawEditor(); });
       $$("[data-q]", box).forEach(inp => inp.oninput = () => { const sc0 = edited.scenes[+inp.dataset.q]; const old = sc0.question || ""; sc0.question = inp.value; const ta = inp.closest(".scene-edit").querySelector("textarea"); if (old && ta.value.includes(old)) { ta.value = ta.value.replace(old, inp.value); sc0.text = ta.value; } });
       $("#addS").onclick = () => { edited.scenes.push({ scene: "nur", cam: "push", text: "" }); drawEditor(); };
-      let lp; $("#pvS").onclick = async () => { if (lp) { lp.stop(); lp = null; return; } const c = $("#pvC"); const [W, H] = Producer.dims(cfg.format, "720"); c.width = W / 2; c.height = H / 2; $("#pvW").style.display = "block";
-        const b = $("#pvS"); b.disabled = true; b.textContent = "Hazırlanıyor…"; const list = edited.scenes.filter(s => s.text.trim());
-        const prep = await Producer.prepare(list, { aspect: cfg.format, style: cfg.voice, noVoice: cfg.voice === "ben", onProgress: (p) => { b.textContent = `Hazırlanıyor · görsel ${p.img}/${p.total} · ses ${p.voice}/${p.total}`; } });
-        b.disabled = false; b.innerHTML = `${ICON.play} Önizle`; if (prep.errs.length) toast(prep.errs[0], 5000);
-        lp = Producer.livePreview(c, prep.scenes, edited.title, { onEnd: () => lp = null }); };
+      let lp; const pvClick = async () => { if (lp) { lp.stop(); lp = null; return; } const c = $("#pvC"); const [W, H] = Producer.dims(cfg.format, "720"); c.width = W / 2; c.height = H / 2; $("#pvW").style.display = "block";
+        const b = $("#pvS"); b.textContent = "Hazırlanıyor… (dokun: beklemeden başlat)"; const list = edited.scenes.filter(s => s.text.trim()); const ctl = {}; let waiting = true;
+        b.onclick = () => { if (waiting) ctl.go?.(); };
+        const prep = await Producer.prepare(list, { aspect: cfg.format, style: cfg.voice, noVoice: cfg.voice === "ben", ctl, onProgress: (p) => { if (waiting) b.textContent = `Hazırlanıyor · görsel ${p.img}/${p.total} · ses ${p.voice}/${p.total} · dokun: beklemeden başlat`; } });
+        waiting = false; b.onclick = pvClick; b.innerHTML = `${ICON.play} Önizle`; if (prep.errs.length) toast(prep.errs[0], 5000);
+        lp = Producer.livePreview(c, prep.scenes, edited.title, { onEnd: () => lp = null }); }; $("#pvS").onclick = pvClick;
       cleanup.push(() => lp && lp.stop());
     }
     $("#start", v).onclick = async () => {
@@ -639,7 +640,7 @@
       const tp = rec.topicId ? topicById(rec.topicId) : null;
       const summary = tp ? tp.t.summary : (rec.script || []).map(s => s.text).join(" ");
       const refs = ((rec.ayat && rec.ayat.length) ? rec.ayat : (tp?.t.ayat || [])).slice(0, 4).map(a => API.refLabel(a));
-      const first = (summary.match(/[^.!?]+[.!?]+/g) || [summary]).slice(0, 2).map(x => x.trim()).join(" ");
+      const first = splitSentences(summary).slice(0, 2).map(x => x.trim()).join(" ");
       const tag = (s) => "#" + s.toLocaleLowerCase("tr").normalize("NFC").replace(/[^a-zçğıöşüâîû0-9]/g, "");
       const topicTags = (tp ? [tp.t.title.replace(/^Hz\.\s*/, ""), tp.c.name.split(" ")[0]] : []).map(x => x.split(/\s+/).slice(0, 2).join("")).filter(Boolean).map(tag);
       const tags = [...new Set(["#sirac", "#islam", "#kuran", "#kuranıkerim", "#kıssa", "#islamitarih", "#dinibilgiler", ...topicTags, "#reels", "#keşfet"])].slice(0, 14).join(" ");
