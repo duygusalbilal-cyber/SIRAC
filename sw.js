@@ -12,7 +12,7 @@ self.addEventListener("fetch", e => {
   if (u.origin === location.origin) {
     if (/\/videos\/|\.(mp4|webm)$/i.test(u.pathname)) return; // video: doğrudan ağ
     e.respondWith(fetch(req, { cache: "no-cache" }).then(r => put(V, req, r)).catch(() => caches.match(req).then(r => r || (req.mode === "navigate" ? caches.match("index.html") : Response.error()))));
-  } else if (/alquran\.cloud|jsdelivr\.net|raw\.githubusercontent\.com|fonts\.(googleapis|gstatic)\.com/.test(u.host)) {
+  } else if (/alquran\.cloud|jsdelivr\.net|raw\.githubusercontent\.com|raw\.githubusercontent\.com|fonts\.(googleapis|gstatic)\.com/.test(u.host)) {
     e.respondWith(fetch(req).then(r => put(V + "-ext", req, r)).catch(() => caches.match(req).then(r => r || Response.error())));
   }
 });
