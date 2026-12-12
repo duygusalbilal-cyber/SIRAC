@@ -186,7 +186,16 @@ const Producer = (() => {
           try { if (!s.img) s.img = await Assets.image(s, cfg.format); ok++; }
           catch (e) { lastErr = e.message; if (/kota|faturalandırma|görünmüyor/.test(lastErr)) break; }
         }
-        setStage("visuals", "done", ok ? `${ok} gerçekçi AI görsel${sc.scenes.length - ok ? ", " + (sc.scenes.length - ok) + " prosedürel" : ""}` : `AI görsel üretilemedi (${lastErr.slice(0, 70)}) — prosedürel sahneler`);
+        // Pollinations anahtarsız modda sık sık "yoğun" (429) döner: eksik kalan sahneleri bir kez daha dene
+        const miss = sc.scenes.filter(s => !s.img);
+        if (miss.length && ok && !/kota|faturalandırma|görünmüyor/.test(lastErr)) {
+          for (const [k, s] of miss.entries()) {
+            if (job.cancel) throw new Error("Kullanıcı iptal etti");
+            setStage("visuals", "run", `Eksik görseller yeniden deneniyor ${k + 1}/${miss.length}`);
+            try { s.img = await Assets.image(s, cfg.format); ok++; } catch (e) { lastErr = e.message; }
+          }
+        }
+        setStage("visuals", "done", ok ? `${ok} gerçekçi AI görsel${sc.scenes.length - ok ? ", " + (sc.scenes.length - ok) + " prosedürel (" + lastErr.slice(0, 60) + ")" : ""}` : `AI görsel üretilemedi (${lastErr.slice(0, 70)}) — prosedürel sahneler`);
       } else setStage("visuals", "done", `${sc.scenes.length} prosedürel sinematik sahne`);
       // 5 ses
       setStage("voice", "run");
