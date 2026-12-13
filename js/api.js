@@ -275,43 +275,11 @@ Bağlam:\n${context}`;
   /* Ortak: metni ses dosyasına çevir (Worker varsa ElevenLabs, yoksa Gemini) */
   async function voice(text, style) { if (workerReady()) return new Blob([await tts(text, style)], { type: "audio/mpeg" }); return geminiTTS(text, style); }
 
-  /* ---------- Pollinations.ai: ücretsiz FLUX görselleri ---------- */
-  let lastPoll = 0;
-  async function pollImage(prompt, aspect) {
-    const s = Store.settings(); let key = (s.pollKey || "").trim();
-    if (key && Store.get("pollKeyEmptyUntil", 0) > Date.now()) key = ""; // kredisi bitmiş anahtar: ücretsiz yola geç
-    // FLUX boyutları 16'nın katı olmalı; büyük boyut başarısız olursa küçükle yeniden dene
-    const sizes = aspect === "16:9" ? [[1920, 1088], [1344, 768]] : [[1088, 1920], [768, 1344]];
-    const p = encodeURIComponent(prompt.slice(0, 900)); const seed = Math.floor(Math.random() * 1e9);
-    const mk = (k, w, h) => k ? `https://gen.pollinations.ai/image/${p}?width=${w}&height=${h}&model=flux&nologo=true&seed=${seed}&key=${encodeURIComponent(k)}`
-                              : `https://image.pollinations.ai/prompt/${p}?width=${w}&height=${h}&model=flux&nologo=true&seed=${seed}`;
-    let lastErr;
-    for (let i = 0; i < 4; i++) {
-      const gap = key ? 2500 : 16000; const wait = lastPoll + gap - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait));
-      lastPoll = Date.now();
-      const [w, h] = sizes[i === 0 || (i === 1 && !key) ? 0 : 1];
-      try {
-        const r = await fetch(mk(key, w, h));
-        if (key && (r.status === 402 || r.status === 401 || r.status === 403)) {
-          // 402: anahtarın pollen bakiyesi bitti → 6 saat boyunca anahtarsız ücretsiz yolu kullan
-          Store.set("pollKeyEmptyUntil", Date.now() + 6 * 3600e3); Store.set("pollKeyMsg", r.status === 402 ? "Pollinations anahtarının kredisi (pollen) bitti; ücretsiz anahtarsız moda geçildi." : "Pollinations anahtarı geçersiz; ücretsiz anahtarsız moda geçildi.");
-          key = ""; lastErr = new Error("HTTP " + r.status); continue;
-        }
-        if (r.status === 429) { lastErr = new Error("HTTP 429"); await new Promise(res => setTimeout(res, 16000)); continue; }
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        const b = await r.blob(); if (!/^image\//.test(b.type) || b.size < 5000) throw new Error("geçersiz görsel");
-        Store.track("images"); lastPoll = Date.now();
-        return URL.createObjectURL(b);
-      } catch (e) { lastErr = e; if (/Failed to fetch|NetworkError|Load failed/i.test(e.message)) { lastPoll = 0; if (i >= 1 || navigator.onLine === false) break; } await new Promise(res => setTimeout(res, 2000)); }
-    }
-    throw new Error(/429/.test(lastErr?.message) ? "Pollinations yoğun, biraz sonra dene" : "Pollinations görseli alınamadı: " + (lastErr?.message || ""));
-  }
-  function imgProvider() { const s = Store.settings(); return s.imageProvider || "pollinations"; }
-  function imageReady() { const s = Store.settings(); const p = imgProvider(); return p === "pollinations" || (p === "gemini" && (workerReady() || !!(s.aiProvider === "gemini" && s.geminiKey))); }
+  function imgProvider() { return "gemini"; } // görseller yalnızca Gemini (veya Worker) ile üretilir
+  function imageReady() { const s = Store.settings(); return workerReady() || !!(s.aiProvider === "gemini" && s.geminiKey); }
 
   async function image(prompt, aspect) {
     const s = Store.settings();
-    if (imgProvider() === "pollinations") return pollImage(prompt, aspect);
     if (!workerReady()) return geminiImage(prompt, aspect);
     Store.track("images");
     const r = await j(s.workerUrl.replace(/\/$/, "") + "/image", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt, aspect }) });

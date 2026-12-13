@@ -190,7 +190,7 @@ const Producer = (() => {
           try { if (!s.img) s.img = await Assets.image(s, cfg.format); ok++; }
           catch (e) { lastErr = e.message; if (/kota|faturalandırma|görünmüyor/.test(lastErr)) break; }
         }
-        // Pollinations anahtarsız modda sık sık "yoğun" (429) döner: eksik kalan sahneleri bir kez daha dene
+        // Kota anlık dolarsa (429) eksik kalan sahneleri bir kez daha dene
         const miss = sc.scenes.filter(s => !s.img);
         if (miss.length && ok && !/kota|faturalandırma|görünmüyor/.test(lastErr)) {
           for (const [k, s] of miss.entries()) {
