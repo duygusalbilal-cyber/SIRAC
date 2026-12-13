@@ -392,7 +392,7 @@
         <div class="field"><label>Anlatıcı sesi</label><div class="seg" id="voice"><button data-v="kalin">Kalın</button><button data-v="sakin">Sakin</button><button data-v="belgesel">Belgesel</button><button data-v="duygusal">Duygusal</button><button data-v="ben">🎙 Kendi sesim</button></div>
           <div style="font-size:11.5px;margin-top:5px;color:${API.ttsReady() ? "var(--ok)" : "var(--warn)"}">${API.workerReady() ? "ElevenLabs Worker bağlı — ses videoya gömülür." : API.ttsReady() ? "Gemini yapay zekâ anlatıcısı videoya gömülür (kalın: Algenib, belgesel: Charon, sakin: Iapetus, duygusal: Enceladus). Kendi sesini kaydettiğin sahnelerde senin sesin kullanılır." : "Kendi sesini her sahneye kaydedebilirsin (senaryo editöründe). ElevenLabs bağlanırsa kayıt yapmadığın sahneleri o seslendirir. <a href='#/ayarlar'>Bağla</a>"}</div></div>
         <div class="chips"><button class="chip ${cfg.music ? "on" : ""}" data-tg="music">Müzik</button><button class="chip ${cfg.subs ? "on" : ""}" data-tg="subs">Altyazıyı göm</button>${API.imageReady() ? `<button class="chip on" data-tg="aiImages">Gerçekçi AI görseller</button>` : ""}<button class="chip ${Store.get("askIntro", true) ? "on" : ""}" data-tg="askIntro">❓ Soruyla başla</button><button class="chip on" data-tg="deepen">Sesimi kalınlaştır</button><button class="chip" data-tg="monitor">Render sırasında dinle</button></div>
-        ${API.imageReady() ? `<div style="font-size:12px;color:var(--dim);margin-top:-4px">Gerçekçi AI görseller: her sahne için ${API.imgProvider() === "pollinations" ? "Pollinations (ücretsiz FLUX; sahne başına ~15 sn)" : "Gemini"} ile fotoğraf kalitesinde görsel üretilir (yüz, peygamber ve ilahi tasvir yasak). Kota yoksa prosedürel sahnelere düşer. <a href="#/ayarlar">Görsel testini yap</a></div>` : ""}
+        ${API.imageReady() ? `<div style="font-size:12px;color:var(--dim);margin-top:-4px">Gerçekçi AI görseller: her sahne için Gemini ile fotoğraf kalitesinde görsel üretilir (yüz, peygamber ve ilahi tasvir yasak). Kota yoksa prosedürel sahnelere düşer. <a href="#/ayarlar">Görsel testini yap</a></div>` : ""}
         <div id="ownNote" class="notice info" style="margin:0;display:none">🎙 <b>Kendi sesinle video:</b> aşağıda <b>"Sesimi kaydet"</b>e dokun, ekrandaki metni baştan sona oku, <b>Bitir</b>'e bas. Ses sahnelere otomatik bölünür.</div>
         <div id="scriptBox"></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-ghost" id="mkScript">${ICON.list} Senaryoyu hazırla / düzenle</button><button class="btn btn-gold" id="start" ${job && job.status === "running" ? "disabled" : ""}>${ICON.film} Videoyu üret</button></div>
@@ -729,7 +729,7 @@
         <div class="kv"><span>Hadis (Buhârî, hadith-api)</span><span id="s2">…</span></div>
         <div class="kv"><span>SİRÂC AI (LLM + web araştırma)</span><span>${API.aiReady() ? '<span class="pill ok">Bağlı</span>' : '<span class="pill warn">Bağlı değil</span>'}</span></div>
         <div class="kv"><span>Anlatıcı sesi</span><span id="s3">${API.workerReady() ? "…" : API.ttsReady() ? '<span class="pill ok">Gemini</span>' : '<span class="pill warn">Bağlı değil</span>'}</span></div>
-        <div class="kv"><span>Gerçekçi görsel</span><span id="s4">${API.imgProvider() === "pollinations" ? '<span class="pill ok">Pollinations</span>' : API.imageReady() ? '<span class="pill ok">Gemini</span>' : '<span class="pill warn">Bağlı değil</span>'}</span></div>
+        <div class="kv"><span>Gerçekçi görsel</span><span id="s4">${API.imageReady() ? '<span class="pill ok">Gemini</span>' : '<span class="pill warn">Bağlı değil</span>'}</span></div>
         <div class="kv"><span>Video kaydı</span><span>${Producer.pickMime() == null ? '<span class="pill">Desteklenmiyor</span>' : `<span class="pill ok">${Producer.pickMime().includes("mp4") ? "MP4" : "WebM"}</span>`}</span></div>
         <div class="kv"><span>4K sunucu render (GitHub)</span><span>${API.ghReady() ? '<span class="pill ok">Anahtar var</span>' : '<span class="pill warn">Bağlı değil</span>'}</span></div>
         <div class="kv"><span>Bulut hesabı (Supabase)</span><span class="pill">Kurulmadı</span></div></div>
@@ -747,8 +747,7 @@
         <div id="scanOut"></div>
         <button class="btn btn-ghost" id="ttsTest">Yapay zekâ anlatıcı sesini dinle</button>
         <div id="ttsOut"></div>
-        <div class="field"><label>Gerçekçi görsel kaynağı</label><div class="seg" id="iprov"><button data-v="pollinations">Pollinations (ücretsiz)</button><button data-v="gemini">Gemini (ücretli)</button></div>
-          <div id="pkF" style="margin-top:8px"><input id="pk" class="secret" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pollinations anahtarı (isteğe bağlı)" value="${esc(s.pollKey || "")}"><div id="pkSaved" style="font-size:12.5px;color:var(--ok);margin-top:5px">${s.pollKey ? "✓ Anahtar kayıtlı" : ""}</div>${Store.get("pollKeyEmptyUntil", 0) > Date.now() ? `<div style="font-size:12.5px;color:var(--warn);margin-top:5px">⚠ ${esc(Store.get("pollKeyMsg", ""))} <a href="#" id="pkRetry">Anahtarı yeniden dene</a></div>` : ""}<div style="font-size:12px;color:var(--dim);margin-top:5px">Anahtarsız: ücretsiz, yaklaşık 15 sn'de 1 görsel. enter.pollinations.ai'den ücretsiz anahtar alırsan daha hızlı olur.</div></div></div>
+        <div class="field"><label>Gerçekçi görsel kaynağı</label><div style="font-size:13px">Gemini (ücretli) — görseller yukarıdaki Gemini anahtarınla üretilir.</div></div>
         <button class="btn btn-ghost" id="imgTest">Gerçekçi görsel üretimini test et</button>
         <div id="imgOut"></div>
         <div id="tres" style="font-size:13px"></div>
@@ -766,11 +765,7 @@
     const kchk = () => { const k = $("#gk").value.replace(/\s+/g, ""); const el = $("#kchk"); if (!k) { el.textContent = ""; return; } const ok = /^AIza[\w-]{35}$/.test(k) || /^AQ\.[\w.-]{20,}$/.test(k); el.innerHTML = ok ? `<span style="color:var(--ok)">✓ Biçim doğru (${k.startsWith("AQ.") ? "yeni AQ. anahtar" : "AIza anahtar"}, ${k.length} karakter, …${esc(k.slice(-4))})</span>` : `<span style="color:var(--warn)">⚠ Beklenmeyen biçim (${k.length} karakter, başı "${esc(k.slice(0, 3))}…"). Gemini anahtarları "AQ." ya da "AIza" ile başlar. Yine de kaydedip test edebilirsin.</span>`; };
     $("#gk").addEventListener("input", kchk); kchk();
     $("#eye").onclick = () => { const i = $("#gk"); i.classList.toggle("secret"); $("#eye").textContent = i.classList.contains("secret") ? "Göster" : "Gizle"; };
-    let iprov = API.imgProvider(); const isw = () => { $$("#iprov button").forEach(b => b.classList.toggle("on", b.dataset.v === iprov)); $("#pkF").style.display = iprov === "pollinations" ? "" : "none"; };
-    $("#pkRetry")?.addEventListener("click", (e) => { e.preventDefault(); Store.set("pollKeyEmptyUntil", 0); toast("Anahtar tekrar denenecek"); render(); });
-    $("#pk").addEventListener("input", () => { Store.set("pollKeyEmptyUntil", 0); Store.saveSettings({ ...Store.settings(), pollKey: $("#pk").value.trim() }); const n = $("#pkSaved"); if (n) { n.textContent = $("#pk").value.trim() ? "✓ Anahtar kaydedildi" : ""; } });
-    $$("#iprov button").forEach(b => b.onclick = () => { iprov = b.dataset.v; isw(); save(); Store.set("coverBlockedUntil", 0); toast(iprov === "pollinations" ? "Ücretsiz Pollinations seçildi" : "Gemini görsel seçildi"); }); isw();
-    const save = () => { Store.saveSettings({ ...Store.settings(), imageProvider: iprov, pollKey: ($("#pk")?.value || "").trim(), aiProvider: prov, workerUrl: $("#wu").value.trim(), geminiKey: $("#gk").value.replace(/\s+/g, ""), geminiModel: $("#gm").value.trim() || "gemini-3.5-flash-lite" }); };
+    const save = () => { Store.saveSettings({ ...Store.settings(), imageProvider: "gemini", aiProvider: prov, workerUrl: $("#wu").value.trim(), geminiKey: $("#gk").value.replace(/\s+/g, ""), geminiModel: $("#gm").value.trim() || "gemini-3.5-flash-lite" }); };
     $("#sv").onclick = () => { save(); toast("Kaydedildi"); render(); };
     $("#scan").onclick = async () => {
       save(); if (!Store.settings().geminiKey) return toast("Önce anahtarı yapıştır");
@@ -798,15 +793,15 @@
     $("#imgTest").onclick = async () => {
       save(); const o = $("#imgOut"), b = $("#imgTest"); b.disabled = true; o.innerHTML = `<div class="box" style="margin:0"><div class="skel"></div><div style="font-size:12.5px;color:var(--dim)">Görsel üretiliyor (10-40 sn)…</div></div>`;
       try {
-        const ms = API.imgProvider() === "pollinations" ? [] : await API.geminiImageModels();
+        const ms = API.workerReady() ? [] : await API.geminiImageModels();
         const url = await API.image(API.scenePrompt({ scene: "magara", text: "Gençler mağaraya sığındı" }, "9:16"), "9:16");
-        o.innerHTML = `<div class="box" style="margin:0"><h3>✓ Görsel üretimi çalışıyor</h3><img src="${url}" style="width:100%;max-width:280px;border-radius:12px;margin:0 auto"><div style="font-size:12px;color:var(--dim);margin-top:8px">${API.imgProvider() === "pollinations" ? "Kaynak: Pollinations.ai (FLUX, ücretsiz)" : "Model: " + esc(Store.settings().imageModel || "") + " · Bulunan görsel modelleri: " + ms.map(m => esc(m.n)).join(", ")}</div></div>`;
+        o.innerHTML = `<div class="box" style="margin:0"><h3>✓ Görsel üretimi çalışıyor</h3><img src="${url}" style="width:100%;max-width:280px;border-radius:12px;margin:0 auto"><div style="font-size:12px;color:var(--dim);margin-top:8px">${API.workerReady() ? "Kaynak: SİRÂC Worker" : "Model: " + esc(Store.settings().imageModel || "") + " · Bulunan görsel modelleri: " + ms.map(m => esc(m.n)).join(", ")}</div></div>`;
       } catch (e) { o.innerHTML = `<div class="notice" style="margin:0">✗ ${esc(e.message)}</div>`; }
       b.disabled = false;
     };
     $("#ts").onclick = async () => { save(); const o = $("#tres"); o.textContent = "Test ediliyor…"; try { const r = await API.ask("Tek cümleyle: Fatiha suresi kaç ayettir?", "kisa", ""); o.innerHTML = `<span style="color:var(--ok)">✓ SİRÂC AI çalışıyor:</span> ${esc(r.text.slice(0, 200))}`; } catch (e) { o.innerHTML = `<span style="color:var(--err)">✗ ${esc(e.message)}</span>`; } if (API.workerReady()) { const h = await API.workerHealth(); o.innerHTML += `<br>Worker: ${esc(JSON.stringify(h))}`; } };
     /* ---- Şifreli ayar aktarımı (AES-GCM, PBKDF2) ---- */
-    const XKEYS = ["aiProvider", "geminiKey", "geminiModel", "workerUrl", "elevenVoice", "voiceStyle", "imageProvider", "pollKey", "ghToken", "ghRepo", "ttsModel", "imageModel", "format", "quality"];
+    const XKEYS = ["aiProvider", "geminiKey", "geminiModel", "workerUrl", "elevenVoice", "voiceStyle", "imageProvider", "ghToken", "ghRepo", "ttsModel", "imageModel", "format", "quality"];
     const kdf = async (pw, salt) => { const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]); return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 150000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]); };
     const b64e = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     const b64d = (s2) => Uint8Array.from(atob(s2.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s2.length + 3) % 4)), c => c.charCodeAt(0));
@@ -825,7 +820,7 @@
           const parts = $("#xc", m).value.trim().split("."); if (parts[0] !== "SIRAC1" || parts.length !== 4) throw new Error("Kod biçimi hatalı");
           const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(parts[2]) }, await kdf($("#xp2", m).value.trim(), b64d(parts[1])), b64d(parts[3])).catch(() => { throw new Error("Şifre yanlış ya da kod bozuk"); });
           const data = JSON.parse(new TextDecoder().decode(pt)); const st = { ...Store.settings() }; XKEYS.forEach(k => { if (data[k] != null) st[k] = data[k]; }); if ((!st.aiProvider || st.aiProvider === "none") && st.geminiKey) st.aiProvider = "gemini"; else if ((!st.aiProvider || st.aiProvider === "none") && st.workerUrl) st.aiProvider = "worker"; Store.saveSettings(st); if (data.askIntro != null) Store.set("askIntro", data.askIntro); if (data.account?.h) { Store.set("account", data.account); Store.set("profile", data.account.p); } if (data.adminPin) Store.set("adminPin", data.adminPin);
-          const L = { geminiKey: "Gemini anahtarı", workerUrl: "Worker adresi", pollKey: "Pollinations anahtarı", ghToken: "GitHub anahtarı" }; const got = Object.keys(L).filter(k => data[k]).map(k => L[k]); if (data.account?.h) got.push("hesap"); if (data.adminPin) got.push("yönetici PIN'i");
+          const L = { geminiKey: "Gemini anahtarı", workerUrl: "Worker adresi", ghToken: "GitHub anahtarı" }; const got = Object.keys(L).filter(k => data[k]).map(k => L[k]); if (data.account?.h) got.push("hesap"); if (data.adminPin) got.push("yönetici PIN'i");
           const miss = Object.keys(L).filter(k => !data[k] && k !== "workerUrl").map(k => L[k]);
           close(); render(); setTimeout(() => modal(`<h2>✓ Ayarlar bu cihaza alındı</h2><p style="font-size:14px">Gelenler: <b>${esc(got.join(", ") || "yalnız genel ayarlar")}</b></p>${miss.length ? `<div class="notice" style="margin:8px 0">Kodda olmayanlar: <b>${esc(miss.join(", "))}</b>. Bunlar kodu oluşturduğun cihazda da kayıtlı değil; o cihazda girip kodu yeniden oluştur ya da burada elle gir.</div>` : ""}<p style="font-size:13px;color:var(--muted)">Yapay zekâ sağlayıcısı: <b>${esc({ none: "Kapalı", worker: "SİRÂC Worker", gemini: "Kendi Gemini anahtarım" }[data.aiProvider] || "Kapalı")}</b></p><button class="btn btn-gold" data-close>Tamam</button>`), 200);
         } catch (e) { $("#xr", m).innerHTML = `<span style="color:var(--err)">✗ ${esc(e.message)}</span>`; }
