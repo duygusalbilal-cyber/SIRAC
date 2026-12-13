@@ -188,10 +188,9 @@ Bağlam:\n${context}`;
   const SAFE = "Ultra-realistic photograph, looks like a real photo taken on location with a full-frame camera and 35mm lens, natural light and real shadows, true-to-life colors, real materials and textures (stone, sand, fabric, wood), fine detail, subtle film grain, shallow depth of field. Not an illustration, not a painting, not CGI, not 3D render, not cartoon. Absolutely no visible human faces, no depiction of prophets, angels or God, no written text, no letters, no logos, no watermark.";
   function scenePrompt(s, aspect) { return `${s.visual || SCENE_PROMPTS[s.scene] || SCENE_PROMPTS.nur}. Mood: ${String(s.text || "").slice(0, 160)}. ${SAFE} ${aspect === "16:9" ? "Wide 16:9 landscape composition." : "Vertical 9:16 portrait composition."}`; }
 
-  // En gerçekçi sonuç veren modeli öne al: yeni sürüm > Pro > Nano Banana > Flash; Lite ve kapanan 2.x en sona.
+  // En gerçekçi görsel modelini öne al: Nano Banana > Pro > Flash; Lite ve kapanan 2.x en sona.
   const ver = n => { const m = n.match(/(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
   const imgScore = n => (/^imagen/.test(n) ? -50 : 0) + ver(n) * 10 + (/pro/.test(n) ? 6 : 0) + (/nano-banana/.test(n) ? 7 : 0) - (/lite/.test(n) ? 8 : 0) - (/preview|exp/.test(n) ? 1 : 0) - (/^gemini-2\./.test(n) ? 30 : 0);
-  const ttsScore = n => ver(n) * 10 + (/pro/.test(n) ? 3 : 0) - (/lite/.test(n) ? 5 : 0) - (/preview/.test(n) ? 1 : 0);
   let imgModels = null;
   async function geminiImageModels() {
     if (imgModels) return imgModels;
@@ -241,7 +240,7 @@ Bağlam:\n${context}`;
     if (ttsModels) return ttsModels;
     const s = Store.settings(); let names = [];
     try { let tok = ""; do { const L = await j(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200${tok ? "&pageToken=" + tok : ""}`, { headers: { "x-goog-api-key": s.geminiKey } }); (L.models || []).forEach(m => { if (/tts/i.test(m.name) && (m.supportedGenerationMethods || []).includes("generateContent")) names.push(m.name.replace("models/", "")); }); tok = L.nextPageToken || ""; } while (tok); } catch { }
-    const pref = s.ttsModel; names.sort((a, b) => ttsScore(b) - ttsScore(a) || (b === pref) - (a === pref));
+    const pref = s.ttsModel; names.sort((a, b) => (b === pref) - (a === pref) || (/flash/.test(b) - /flash/.test(a)) || (parseFloat(b.replace(/^\D+/, "")) - parseFloat(a.replace(/^\D+/, ""))));
     ttsModels = names; return names;
   }
   function pcmToWav(b64, rate = 24000) {
@@ -255,8 +254,7 @@ Bağlam:\n${context}`;
   async function geminiTTS(text, style = "kalin") {
     const s = Store.settings(); const models = await geminiTTSModels();
     if (!models.length) throw new Error("Bu anahtarla seslendirme modeli görünmüyor");
-    const say = `${TTS_STYLE[style] || TTS_STYLE.kalin}. Doğal bir insan gibi, Türkçe telaffuzu düzgün, robotik olmadan, nefes ve duraklamalarla oku:\n${String(text).trim()}`;
-    const body = { contents: [{ role: "user", parts: [{ text: say }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICES[style] || TTS_VOICES.kalin } } } } };
+    const body = { contents: [{ role: "user", parts: [{ text: String(text).trim() }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICES[style] || TTS_VOICES.kalin } } } } };
     let last;
     for (const m of models.slice(0, 4)) {
       for (let attempt = 0; attempt < 3; attempt++) {

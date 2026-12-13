@@ -120,7 +120,7 @@ const Producer = (() => {
   /* ---------- Sahne varlıkları: bir kez üret, cihazda sakla, her yerde kullan ---------- */
   const Assets = {
     imgKey: (s, aspect) => `img:${Scenes.hash((s.visual || "") + "|" + s.scene + "|" + s.text)}:${aspect}`,
-    voKey: (s, style) => `vo3:${Scenes.hash(s.text)}:${style}:${Store.settings().ttsModel || "x"}`,
+    voKey: (s, style) => `vo2:${Scenes.hash(s.text)}:${style}:${Store.settings().ttsModel || "x"}`,
     async image(s, aspect) {
       const k = this.imgKey(s, aspect); const c = await Store.getCover(k).catch(() => null);
       let blob = c?.blob;
