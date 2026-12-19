@@ -24,8 +24,8 @@ function limited(ip, max = 30, winMs = 60_000) {
 export default {
   async fetch(req, env) {
     const origin = req.headers.get("Origin") || "";
-    const allowed = (env.ALLOWED_ORIGIN || "").split(",").map(s => s.trim()).filter(Boolean);
-    const okOrigin = !allowed.length || allowed.includes(origin);
+    const allowed = (env.ALLOWED_ORIGIN || "https://duygusalbilal-cyber.github.io").split(",").map(s => s.trim()).filter(Boolean);
+    const okOrigin = allowed.includes("*") || allowed.includes(origin);
     const cors = { "Access-Control-Allow-Origin": okOrigin ? (origin || "*") : "null", "Access-Control-Allow-Methods": "GET,POST,OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Vary": "Origin" };
     const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, "Content-Type": "application/json; charset=utf-8" } });
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
