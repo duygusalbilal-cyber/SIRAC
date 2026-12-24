@@ -83,11 +83,12 @@ Biçim: Markdown; kısa paragraflar, gerektiğinde başlıklar.`;
     ayrintili: "Cevabı 350-600 kelime arasında, başlıklarla ver: Kısa Cevap, Kur'an'da, Hadislerde, Alimlerin Açıklamaları, Farklı Görüşler, Çıkarılacak Ders, Kaynaklar.",
     akademik: "Akademik bir üslupla, terimleri açıklayarak, tefsir ve hadis literatürüne (İbn Kesîr, Taberî, Kurtubî, Buhârî, Müslim, TDV İslâm Ansiklopedisi) atıflarla 500-800 kelimelik bir açıklama yaz. İhtilafları ve rivayetlerin sıhhat durumunu ayrıca belirt."
   };
-  function aiReady() { const s = Store.settings(); return (s.aiProvider === "gemini" && s.geminiKey) || (s.aiProvider === "worker" && s.workerUrl); }
+  function aiReady() { const s = Store.settings(); return s.aiProvider === "local" || (s.aiProvider === "gemini" && s.geminiKey) || (s.aiProvider === "worker" && s.workerUrl); }
   function workerReady() { const s = Store.settings(); return !!(s.aiProvider === "worker" && s.workerUrl); }
 
   async function llm({ system, prompt, search = false, json = false }) {
     const s = Store.settings();
+    if (s.aiProvider === "local") return j("http://127.0.0.1:8765/ai", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({system,prompt,search,json})});
     Store.track("ai_calls"); Store.track("ai_chars", (system + prompt).length);
     if (s.aiProvider === "worker" && s.workerUrl) {
       const r = await j(s.workerUrl.replace(/\/$/, "") + "/ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ system, prompt, search, json }) });
@@ -247,7 +248,7 @@ Bağlam:\n${context}`;
     const u8 = new Uint8Array(buf, 44); for (let i = 0; i < n; i++) u8[i] = bin.charCodeAt(i);
     return new Blob([buf], { type: "audio/wav" });
   }
-  function ttsReady() { const s = Store.settings(); return workerReady() || !!(s.aiProvider === "gemini" && s.geminiKey); }
+  function ttsReady() { const s = Store.settings(); return s.aiProvider === "local" || workerReady() || !!(s.aiProvider === "gemini" && s.geminiKey); }
   async function geminiTTS(text, style = "kalin") {
     const s = Store.settings(); const models = await geminiTTSModels();
     if (!models.length) throw new Error("Bu anahtarla seslendirme modeli görünmüyor");
@@ -273,7 +274,7 @@ Bağlam:\n${context}`;
     throw new Error(/HTTP 429/.test(msg) ? (/limit: ?0\b/.test(msg) ? "Seslendirme için ücretsiz kota yok" : "Seslendirme kotası dolu, biraz sonra dene") : "Seslendirme başarısız: " + msg.slice(0, 120));
   }
   /* Ortak: metni ses dosyasına çevir (Worker varsa ElevenLabs, yoksa Gemini) */
-  async function voice(text, style) { if (workerReady()) return new Blob([await tts(text, style)], { type: "audio/mpeg" }); return geminiTTS(text, style); }
+  async function voice(text, style) { if (Store.settings().aiProvider === "local") { const r = await fetch("http://127.0.0.1:8765/tts", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,style})}); if (!r.ok) throw new Error("Yerel ses motoru: " + await r.text()); return r.blob(); } if (workerReady()) return new Blob([await tts(text, style)], { type: "audio/mpeg" }); return geminiTTS(text, style); }
 
   function imgProvider() { return "gemini"; } // görseller yalnızca Gemini (veya Worker) ile üretilir
   function imageReady() { const s = Store.settings(); return workerReady() || !!(s.aiProvider === "gemini" && s.geminiKey); }
