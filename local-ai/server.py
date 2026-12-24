@@ -49,7 +49,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed(): return self.reply(403,{})
         if self.path!="/health": return self.reply(404,{})
-        self.reply(200,{"server":True,"tts_loaded":tts is not None,"image":False,"web_search":False})
+        self.reply(200,{"server":True,"tts":tts is not None,"tts_loaded":tts is not None,"image":False,"web_search":False})
     def do_POST(self):
         if not self.allowed(): return self.reply(403,{})
         try:
