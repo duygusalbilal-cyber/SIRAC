@@ -89,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed(): return self.reply(403,{})
         if self.path!="/health": return self.reply(404,{})
-        self.reply(200,{"server":True,"tts":tts is not None,"tts_loaded":tts is not None,"image":False,"web_search":"wikipedia"})
+        self.reply(200,{"server":True,"tts":tts is not None,"tts_loaded":tts is not None,"image":False,"image_configured":bool(os.environ.get("SIRAC_SDXL_PATH") and Path(os.environ["SIRAC_SDXL_PATH"]).is_dir()),"web_search":"wikipedia"})
     def do_POST(self):
         if not self.allowed(): return self.reply(403,{})
         try:
