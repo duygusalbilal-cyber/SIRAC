@@ -1,0 +1,71 @@
+"""Local-only prototype. Run in the existing XTTS Python environment."""
+import os, json, re, textwrap, threading, io, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+ORIGIN = "https://duygusalbilal-cyber.github.io"
+os.environ["HF_HUB_OFFLINE"]="1"
+os.environ["TRANSFORMERS_OFFLINE"]="1"
+os.environ["TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"]="1"
+lock=threading.Lock()
+tts=None
+def ollama(body):
+    payload={"model":os.environ.get("SIRAC_OLLAMA_MODEL","qwen3:8b"),"stream":False,"messages":[{"role":"system","content":body.get("system","")},{"role":"user","content":body.get("prompt","")}]}
+    if body.get("json"): payload["format"]="json"
+    if body.get("search"): raise ValueError("Web araştırması henüz bağlı değil")
+    req=urllib.request.Request("http://127.0.0.1:11434/api/chat",json.dumps(payload).encode(),{"Content-Type":"application/json"})
+    with urllib.request.urlopen(req,timeout=180) as r: return {"text":json.load(r)["message"]["content"],"sources":[]}
+def voice(text):
+    global tts
+    import numpy as np
+    import soundfile as sf
+    with lock:
+        if tts is None:
+            from TTS.api import TTS
+            model=Path(os.environ["LOCALAPPDATA"])/"tts"/"tts_models--multilingual--multi-dataset--xtts_v2"
+            tts=TTS(model_path=str(model),config_path=str(model/"config.json"),gpu=False).to("cuda")
+        chunks=[c for s in re.split(r"(?<=[.!?])\s+",text) for c in textwrap.wrap(s,180)]
+        audio=[]
+        for c in chunks:
+            audio.extend([np.asarray(tts.tts(text=c,speaker="Damien Black",language="tr",speed=.90,split_sentences=False),dtype=np.float32),np.zeros(2400,dtype=np.float32)])
+        out=io.BytesIO()
+        sf.write(out,np.concatenate(audio),24000,format="WAV")
+        return out.getvalue()
+class Handler(BaseHTTPRequestHandler):
+    def reply(self,status,data,kind="application/json"):
+        if kind=="application/json": data=json.dumps(data,ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type",kind)
+        self.send_header("Content-Length",str(len(data)))
+        self.send_header("Access-Control-Allow-Origin",ORIGIN)
+        self.send_header("Access-Control-Allow-Headers","Content-Type")
+        self.send_header("Access-Control-Allow-Methods","GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Private-Network","true")
+        self.end_headers()
+        self.wfile.write(data)
+    def allowed(self):
+        return self.headers.get("Origin") in (None,ORIGIN)
+    def do_OPTIONS(self):
+        self.reply(200 if self.allowed() else 403,{})
+    def do_GET(self):
+        if not self.allowed(): return self.reply(403,{})
+        if self.path!="/health": return self.reply(404,{})
+        self.reply(200,{"server":True,"tts_loaded":tts is not None,"image":False,"web_search":False})
+    def do_POST(self):
+        if not self.allowed(): return self.reply(403,{})
+        try:
+            n=int(self.headers.get("Content-Length","0"))
+            if not 0<n<=100000: raise ValueError("Invalid length")
+            if not self.headers.get("Content-Type","").startswith("application/json"): raise ValueError("JSON required")
+            b=json.loads(self.rfile.read(n))
+            if self.path=="/tts":
+                t=b.get("text","")
+                if not isinstance(t,str) or not t.strip() or len(t)>5000: raise ValueError("Invalid text")
+                return self.reply(200,voice(t),"audio/wav")
+            if self.path=="/ai":
+                with lock: result=ollama(b)
+                return self.reply(200,result)
+            self.reply(404,{})
+        except Exception as e: self.reply(503,{"error":str(e)})
+if __name__=="__main__":
+    print("SIRAC local prototype: http://127.0.0.1:8765")
+    ThreadingHTTPServer(("127.0.0.1",8765),Handler).serve_forever()
