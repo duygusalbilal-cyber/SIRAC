@@ -281,6 +281,7 @@ Bağlam:\n${context}`;
 
   async function image(prompt, aspect) {
     const s = Store.settings();
+    if (s.aiProvider === "local") { const r = await j("http://127.0.0.1:8765/image", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt,aspect})}); if (!r.b64) throw new Error("Yerel görsel dönmedi"); return "data:image/png;base64," + r.b64; }
     if (!workerReady()) return geminiImage(prompt, aspect);
     Store.track("images");
     const r = await j(s.workerUrl.replace(/\/$/, "") + "/image", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt, aspect }) });
