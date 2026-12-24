@@ -83,7 +83,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
     def allowed(self):
-        return self.headers.get("Origin") in (None,ORIGIN)
+        return self.headers.get("Host") in ("127.0.0.1:8765","localhost:8765") and self.headers.get("Origin") in (None,ORIGIN)
     def do_OPTIONS(self):
         self.reply(200 if self.allowed() else 403,{})
     def do_GET(self):
