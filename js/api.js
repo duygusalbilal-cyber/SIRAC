@@ -277,11 +277,11 @@ Bağlam:\n${context}`;
   async function voice(text, style) { if (Store.settings().aiProvider === "local") { const r = await fetch("http://127.0.0.1:8765/tts", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,style})}); if (!r.ok) throw new Error("Yerel ses motoru: " + await r.text()); return r.blob(); } if (workerReady()) return new Blob([await tts(text, style)], { type: "audio/mpeg" }); return geminiTTS(text, style); }
 
   function imgProvider() { return "gemini"; } // görseller yalnızca Gemini (veya Worker) ile üretilir
-  function imageReady() { const s = Store.settings(); return workerReady() || !!(s.aiProvider === "gemini" && s.geminiKey); }
+  function imageReady() { const s = Store.settings(); return (s.aiProvider === "local" && sessionStorage.getItem("sirac.local.imageVerified") === "1") || workerReady() || !!(s.aiProvider === "gemini" && s.geminiKey); }
 
   async function image(prompt, aspect) {
     const s = Store.settings();
-    if (s.aiProvider === "local") { const r = await j("http://127.0.0.1:8765/image", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt,aspect})}); if (!r.b64) throw new Error("Yerel görsel dönmedi"); return "data:image/png;base64," + r.b64; }
+    if (s.aiProvider === "local") { const r = await j("http://127.0.0.1:8765/image", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt,aspect})}); if (!r.b64) throw new Error("Yerel görsel dönmedi"); sessionStorage.setItem("sirac.local.imageVerified","1"); return "data:image/png;base64," + r.b64; }
     if (!workerReady()) return geminiImage(prompt, aspect);
     Store.track("images");
     const r = await j(s.workerUrl.replace(/\/$/, "") + "/image", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt, aspect }) });
