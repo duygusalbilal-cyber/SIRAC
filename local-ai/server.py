@@ -1,3 +1,4 @@
+import urllib.parse
 """Local-only prototype. Run in the existing XTTS Python environment."""
 import os, json, re, textwrap, threading, io, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,7 +14,6 @@ def ollama(body):
     if body.get("json"): payload["format"]="json"
     sources=[]
     if body.get("search"):
-        import urllib.parse
         query=body.get("prompt","").split("Kullanıcının sorusu:")[-1].split("\n\n")[0].strip()[:200]
         url="https://tr.wikipedia.org/w/api.php?"+urllib.parse.urlencode({"action":"query","generator":"search","gsrsearch":query,"gsrlimit":4,"prop":"extracts|info","exintro":1,"explaintext":1,"inprop":"url","format":"json"})
         request=urllib.request.Request(url,headers={"User-Agent":"SIRAC-Research/0.1 (https://github.com/duygusalbilal-cyber/SIRAC)"})
@@ -48,7 +48,7 @@ def image(body):
     import base64, gc, torch
     from diffusers import StableDiffusionXLPipeline
     global tts
-    model=os.environ.get("SIRAC_SDXL_PATH")
+    model=os.environ.get("SIRAC_SDXL_PATH",r"C:\AI-MODELLER\SDXL")
     if not model or not Path(model).is_dir():
         raise ValueError("Yerel SDXL model klasörü ayarlanmadı")
     prompt=body.get("prompt","")
@@ -58,7 +58,7 @@ def image(body):
         tts=None
         gc.collect()
         torch.cuda.empty_cache()
-        pipe=StableDiffusionXLPipeline.from_pretrained(model,torch_dtype=torch.float16,local_files_only=True)
+        pipe=StableDiffusionXLPipeline.from_pretrained(model,torch_dtype=torch.float16,variant="fp16",local_files_only=True)
         try:
             pipe.enable_model_cpu_offload()
             w,h=(1024,576) if body.get("aspect")=="16:9" else (576,1024)
@@ -89,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed(): return self.reply(403,{})
         if self.path!="/health": return self.reply(404,{})
-        self.reply(200,{"server":True,"tts":tts is not None,"tts_loaded":tts is not None,"image":False,"image_configured":bool(os.environ.get("SIRAC_SDXL_PATH") and Path(os.environ["SIRAC_SDXL_PATH"]).is_dir()),"web_search":"wikipedia"})
+        self.reply(200,{"server":True,"tts":tts is not None,"tts_loaded":tts is not None,"image":False,"image_configured":Path(os.environ.get("SIRAC_SDXL_PATH",r"C:\AI-MODELLER\SDXL")).is_dir(),"web_search":"wikipedia"})
     def do_POST(self):
         if not self.allowed(): return self.reply(403,{})
         try:
