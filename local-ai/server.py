@@ -9,8 +9,17 @@ os.environ["TRANSFORMERS_OFFLINE"]="1"
 os.environ["TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"]="1"
 lock=threading.Lock()
 tts=None
+def release_tts():
+    global tts
+    if tts is not None:
+        import gc, torch
+        tts=None
+        gc.collect()
+        torch.cuda.empty_cache()
+
 def ollama(body):
-    payload={"model":os.environ.get("SIRAC_OLLAMA_MODEL","qwen3:8b"),"stream":False,"messages":[{"role":"system","content":body.get("system","")},{"role":"user","content":body.get("prompt","")}]}
+    release_tts()
+    payload={"model":os.environ.get("SIRAC_OLLAMA_MODEL","qwen3:8b"),"stream":False,"keep_alive":0,"think":False,"messages":[{"role":"system","content":body.get("system","")},{"role":"user","content":body.get("prompt","")}]}
     if body.get("json"): payload["format"]="json"
     sources=[]
     if body.get("search"):
