@@ -30,6 +30,32 @@ def voice(text):
         out=io.BytesIO()
         sf.write(out,np.concatenate(audio),24000,format="WAV")
         return out.getvalue()
+def image(body):
+    import base64, gc, torch
+    from diffusers import StableDiffusionXLPipeline
+    global tts
+    model=os.environ.get("SIRAC_SDXL_PATH")
+    if not model or not Path(model).is_dir():
+        raise ValueError("Yerel SDXL model klasörü ayarlanmadı")
+    prompt=body.get("prompt","")
+    if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>4000:
+        raise ValueError("Invalid prompt")
+    with lock:
+        tts=None
+        gc.collect()
+        torch.cuda.empty_cache()
+        pipe=StableDiffusionXLPipeline.from_pretrained(model,torch_dtype=torch.float16,local_files_only=True)
+        try:
+            pipe.enable_model_cpu_offload()
+            w,h=(1024,576) if body.get("aspect")=="16:9" else (576,1024)
+            im=pipe(prompt,negative_prompt="visible faces, text, watermark, logo",width=w,height=h,num_inference_steps=25).images[0]
+            out=io.BytesIO()
+            im.save(out,format="PNG")
+            return {"b64":base64.b64encode(out.getvalue()).decode("ascii")}
+        finally:
+            del pipe
+            gc.collect()
+            torch.cuda.empty_cache()
 class Handler(BaseHTTPRequestHandler):
     def reply(self,status,data,kind="application/json"):
         if kind=="application/json": data=json.dumps(data,ensure_ascii=False).encode()
@@ -61,6 +87,8 @@ class Handler(BaseHTTPRequestHandler):
                 t=b.get("text","")
                 if not isinstance(t,str) or not t.strip() or len(t)>5000: raise ValueError("Invalid text")
                 return self.reply(200,voice(t),"audio/wav")
+            if self.path=="/image":
+                return self.reply(200,image(b))
             if self.path=="/ai":
                 with lock: result=ollama(b)
                 return self.reply(200,result)
