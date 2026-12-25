@@ -417,6 +417,7 @@
     const cfg = { format: s.format || "9:16", quality: s.quality || "720", music: s.music !== false, subs: s.subs !== false, aiImages: API.imageReady(), deepen: true, askIntro: Store.get("askIntro", true), voice: s.voiceStyle || "kalin" };
     const mime = Producer.pickMime();
     v.innerHTML = `<div class="page-h"><h1>Video Stüdyosu</h1><p>Konuyu seç; SİRÂC araştırsın, senaryolaştırsın ve 1-2 dakikalık sinematik videoya dönüştürsün.</p></div>
+      ${location.origin === "http://127.0.0.1:8765" ? '<div class="box" id="localWan"><h3>Yerel sinematik sahne · RealVisXL + Wan 2.2</h3><div class="field"><label>Görsel açıklaması</label><textarea id="wanPrompt"></textarea></div><div class="field"><label>Hareket açıklaması</label><textarea id="wanMotion">Slow cinematic camera movement, stable composition</textarea></div><button class="btn btn-gold" id="wanGo">AI sahnesi üret</button><p id="wanStatus"></p><video id="wanPreview" controls style="width:100%" hidden></video><a id="wanDownload" download="sirac-scene.mp4" hidden>MP4 indir</a></div>' : ""}
       ${job && job.status === "running" ? `<div class="notice info">Şu an "${esc(job.title)}" üretiliyor. <a href="#/uretim">Üretim ekranına git →</a></div>` : ""}
       <div class="pad form">
         <div class="field"><label>Konu</label><select id="tsel"><option value="">— Serbest konu / soru —</option>${CATEGORIES.map(c => `<optgroup label="${esc(c.name)}">${c.topics.map(t => `<option value="${t.id}" ${pre?.t.id === t.id ? "selected" : ""}>${esc(t.title)}</option>`).join("")}</optgroup>`).join("")}</select></div>
@@ -432,6 +433,13 @@
         <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-ghost" id="mkScript">${ICON.list} Senaryoyu hazırla / düzenle</button><button class="btn btn-gold" id="start" ${job && job.status === "running" ? "disabled" : ""}>${ICON.film} Videoyu üret</button></div>
         <div style="font-size:12px;color:var(--dim)">Çıktı: ${mime == null ? "<b style='color:var(--err)'>Bu tarayıcı video kaydını desteklemiyor</b>" : (mime.includes("mp4") ? "MP4 (H.264)" : "WebM — bu tarayıcı MP4 kaydı desteklemiyor; iPhone Safari MP4 verir")} · Render gerçek zamanlıdır: 90 sn'lik video ≈ 90 sn sürer.</div>
       </div>`;
+    const wanButton = v.querySelector("#wanGo");
+    if (wanButton) wanButton.onclick = async () => {
+      const prompt=v.querySelector("#wanPrompt").value.trim(), motion=v.querySelector("#wanMotion").value.trim(), status=v.querySelector("#wanStatus");
+      if (!prompt || !motion) { status.textContent="Açıklamaları doldurun."; return; }
+      wanButton.disabled=true; status.textContent="RTX üzerinde sahne üretiliyor…";
+      try { const r=await fetch("/local-media/video",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt,motion})}); if(!r.ok) throw Error(await r.text()); const video=v.querySelector("#wanPreview"), link=v.querySelector("#wanDownload"); if(video.src.startsWith("blob:")) URL.revokeObjectURL(video.src); const url=URL.createObjectURL(await r.blob()); video.src=url; video.hidden=false; link.href=url; link.hidden=false; status.textContent="Sahne hazır."; } catch(e){status.textContent=e.message;} finally{wanButton.disabled=false;}
+    };
     const seg = (id, key) => { $$(`#${id} button`, v).forEach(b => { b.classList.toggle("on", b.dataset.v === cfg[key]); b.onclick = () => { if (b.disabled) return; cfg[key] = b.dataset.v; $$(`#${id} button`, v).forEach(x => x.classList.toggle("on", x === b)); if (!(key === "voice" && cfg[key] === "ben")) Store.saveSettings({ ...Store.settings(), [key === "voice" ? "voiceStyle" : key]: cfg[key] }); if (key === "voice") onVoiceMode(); }; }); };
     const onVoiceMode = () => { const ben = cfg.voice === "ben"; v.classList.toggle("own-voice", ben); const n = $("#ownNote"); if (n) n.style.display = ben ? "" : "none"; if (ben && !edited) $("#mkScript")?.click(); if (ben) setTimeout(() => $("#scriptBox")?.scrollIntoView({ behavior: "smooth", block: "start" }), 400); };
     seg("fmt", "format"); seg("qual", "quality"); seg("voice", "voice");
