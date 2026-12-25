@@ -2,6 +2,7 @@ import base64, json, os, subprocess, tempfile, threading, webbrowser
 from pathlib import Path
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from local_ai_asset import generate
+from local_ai_video import animate
 ROOT=Path(__file__).resolve().parent.parent
 ORIGIN="http://127.0.0.1:8765"
 LOCK=threading.Lock()
@@ -12,7 +13,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         if self.headers.get("Host")!="127.0.0.1:8765" or self.headers.get("Origin")!=ORIGIN:
             self.send_error(403);return
-        if self.path not in ("/local-media/image","/local-media/tts"):
+        if self.path not in ("/local-media/image","/local-media/tts","/local-media/video"):
             self.send_error(404);return
         try:
             size=int(self.headers.get("Content-Length","0"))
@@ -25,6 +26,14 @@ class Handler(SimpleHTTPRequestHandler):
                     p=Path(tmp)/"image.png"
                     generate(prompt,p,int.from_bytes(os.urandom(4),"little"))
                     self.reply(200,json.dumps({"b64":base64.b64encode(p.read_bytes()).decode()}).encode(),"application/json")
+                elif self.path.endswith("/video"):
+                    prompt=body["prompt"]; motion=body["motion"]
+                    if not all(isinstance(x,str) and 0<len(x)<=12000 for x in (prompt,motion)): raise ValueError("Invalid prompt")
+                    p=Path(tmp)/"image.png"; out=Path(tmp)/"scene.mp4"
+                    seed=int.from_bytes(os.urandom(4),"little")
+                    generate(prompt,p,seed)
+                    animate(p,motion,out,seed)
+                    self.reply(200,out.read_bytes(),"video/mp4")
                 else:
                     text=body["text"]
                     if not isinstance(text,str) or not 0<len(text)<=10000: raise ValueError("Invalid text")
