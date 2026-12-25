@@ -247,7 +247,8 @@ Bağlam:\n${context}`;
     const u8 = new Uint8Array(buf, 44); for (let i = 0; i < n; i++) u8[i] = bin.charCodeAt(i);
     return new Blob([buf], { type: "audio/wav" });
   }
-  function ttsReady() { const s = Store.settings(); return workerReady() || !!(s.aiProvider === "gemini" && s.geminiKey); }
+  function localMedia() { return location.origin === "http://127.0.0.1:8765"; }
+  function ttsReady() { if (localMedia()) return true; const s = Store.settings(); return workerReady() || !!(s.aiProvider === "gemini" && s.geminiKey); }
   async function geminiTTS(text, style = "kalin") {
     const s = Store.settings(); const models = await geminiTTSModels();
     if (!models.length) throw new Error("Bu anahtarla seslendirme modeli görünmüyor");
@@ -273,12 +274,12 @@ Bağlam:\n${context}`;
     throw new Error(/HTTP 429/.test(msg) ? (/limit: ?0\b/.test(msg) ? "Seslendirme için ücretsiz kota yok" : "Seslendirme kotası dolu, biraz sonra dene") : "Seslendirme başarısız: " + msg.slice(0, 120));
   }
   /* Ortak: metni ses dosyasına çevir (Worker varsa ElevenLabs, yoksa Gemini) */
-  async function voice(text, style) { if (workerReady()) return new Blob([await tts(text, style)], { type: "audio/mpeg" }); return geminiTTS(text, style); }
+  async function voice(text, style) { if (localMedia()) { const r = await fetch("/local-media/tts", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text})}); if (!r.ok) throw new Error(await r.text()); return r.blob(); } if (workerReady()) return new Blob([await tts(text, style)], { type: "audio/mpeg" }); return geminiTTS(text, style); }
 
-  function imgProvider() { return "gemini"; } // görseller yalnızca Gemini (veya Worker) ile üretilir
-  function imageReady() { const s = Store.settings(); return workerReady() || !!(s.aiProvider === "gemini" && s.geminiKey); }
+  function imgProvider() { return localMedia() ? "RealVisXL" : "gemini"; } // görseller yalnızca Gemini (veya Worker) ile üretilir
+  function imageReady() { if (localMedia()) return true; const s = Store.settings(); return workerReady() || !!(s.aiProvider === "gemini" && s.geminiKey); }
 
-  async function image(prompt, aspect) {
+  async function image(prompt, aspect) { if (localMedia()) { const r = await fetch("/local-media/image", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt,aspect})}); if (!r.ok) throw new Error(await r.text()); const data = await r.json(); return "data:image/png;base64,"+data.b64; }
     const s = Store.settings();
     if (!workerReady()) return geminiImage(prompt, aspect);
     Store.track("images");
