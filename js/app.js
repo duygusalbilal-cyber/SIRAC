@@ -874,7 +874,8 @@
     const stat = (sel, cls, txt) => { const el = $(sel); if (el) el.innerHTML = `<span class="pill${cls ? " " + cls : ""}">${txt}</span>`; };
     API.ayat("1:1", 1).then(() => stat("#s1", "ok", "Çalışıyor"), () => stat("#s1", "", "Ulaşılamadı"));
     API.hadith(1).then(() => stat("#s2", "ok", "Çalışıyor"), () => stat("#s2", "", "Ulaşılamadı"));
-    if (API.workerReady()) API.workerHealth().then(h => { stat("#s3", h?.tts ? "ok" : "warn", h?.tts ? "Bağlı" : "Anahtar yok"); stat("#s4", h?.image ? "ok" : "warn", h?.image ? "Bağlı" : "Anahtar yok"); }).catch(() => { stat("#s3", "", "Ulaşılamadı"); stat("#s4", "", "Ulaşılamadı"); });
+    if (location.origin === "http://127.0.0.1:8765") { stat("#s3", "warn", "Chatterbox · doğrulanmadı"); stat("#s4", "warn", "RealVisXL · doğrulanmadı"); }
+    else if (API.workerReady()) API.workerHealth().then(h => { stat("#s3", h?.tts ? "ok" : "warn", h?.tts ? "Bağlı" : "Anahtar yok"); stat("#s4", h?.image ? "ok" : "warn", h?.image ? "Bağlı" : "Anahtar yok"); }).catch(() => { stat("#s3", "", "Ulaşılamadı"); stat("#s4", "", "Ulaşılamadı"); });
   });
 
   /* ================= YÖNETİCİ PANELİ ================= */
