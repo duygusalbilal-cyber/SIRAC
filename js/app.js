@@ -828,9 +828,11 @@
     });
     $("#wipeCov").onclick = async () => { await Store.clearCovers(); coverIdSet = null; coverURL.clear(); Store.set("coverBlockedUntil", 0); toast("Kapaklar silindi; Kütüphane'den yeniden oluşturabilirsin"); };
     $("#wipe").onclick = () => { Object.keys(localStorage).filter(k => k.startsWith("sirac.v1.c.")).forEach(k => localStorage.removeItem(k)); toast("Önbellek temizlendi"); };
-    API.ayat("1:1", 1).then(() => $("#s1").innerHTML = '<span class="pill ok">Çalışıyor</span>').catch(() => $("#s1").innerHTML = '<span class="pill">Ulaşılamadı</span>');
-    API.hadith(1).then(() => $("#s2").innerHTML = '<span class="pill ok">Çalışıyor</span>').catch(() => $("#s2").innerHTML = '<span class="pill">Ulaşılamadı</span>');
-    if (API.workerReady()) API.workerHealth().then(h => { $("#s3").innerHTML = h?.tts ? '<span class="pill ok">Bağlı</span>' : '<span class="pill warn">Anahtar yok</span>'; $("#s4").innerHTML = h?.image ? '<span class="pill ok">Bağlı</span>' : '<span class="pill warn">Anahtar yok</span>'; });
+    // Yanıt gelmeden sayfadan çıkılmış olabilir; öğe yoksa sessizce geç
+    const stat = (sel, cls, txt) => { const el = $(sel); if (el) el.innerHTML = `<span class="pill${cls ? " " + cls : ""}">${txt}</span>`; };
+    API.ayat("1:1", 1).then(() => stat("#s1", "ok", "Çalışıyor"), () => stat("#s1", "", "Ulaşılamadı"));
+    API.hadith(1).then(() => stat("#s2", "ok", "Çalışıyor"), () => stat("#s2", "", "Ulaşılamadı"));
+    if (API.workerReady()) API.workerHealth().then(h => { stat("#s3", h?.tts ? "ok" : "warn", h?.tts ? "Bağlı" : "Anahtar yok"); stat("#s4", h?.image ? "ok" : "warn", h?.image ? "Bağlı" : "Anahtar yok"); }).catch(() => { stat("#s3", "", "Ulaşılamadı"); stat("#s4", "", "Ulaşılamadı"); });
   });
 
   /* ================= YÖNETİCİ PANELİ ================= */
