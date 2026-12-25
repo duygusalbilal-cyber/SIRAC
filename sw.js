@@ -1,8 +1,8 @@
 /* SİRÂC service worker: uygulama kabuğu önbellekte, API yanıtları ağdan (çevrimdışıysa önbellekten).
    Videolar ve parçalı (Range) istekler önbelleğe alınmaz: 206 yanıtı Cache API'ye yazılamaz ve
    büyük MP4'ler telefon depolamasını gereksiz doldurur. */
-const V = "sirac-v1798201800";
-const SHELL = ["./", "index.html", "css/app.css?v=1798201800", "js/data.js?v=1798201800", "js/store.js?v=1798201800", "js/api.js?v=1798201800", "js/scenes.js?v=1798201800", "js/video.js?v=1798201800", "js/app.js?v=1798201800", "icon.png", "img/hero.jpg", "img/icon-512.png", "manifest.json"];
+const V = "sirac-v1798220000";
+const SHELL = ["./", "index.html", "css/app.css?v=1798220000", "js/data.js?v=1798220000", "js/store.js?v=1798220000","js/sinav.js?v=1798220000", "js/api.js?v=1798220000", "js/scenes.js?v=1798220000", "js/video.js?v=1798220000", "js/app.js?v=1798220000", "icon.png", "img/hero.jpg", "img/icon-512.png", "manifest.json"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V && x !== V + "-ext").map(x => caches.delete(x)))).then(() => self.clients.claim())); });
 const put = (name, req, res) => { if (res && res.status === 200) { const c = res.clone(); caches.open(name).then(x => x.put(req, c)).catch(() => { }); } return res; };

@@ -257,12 +257,14 @@
       <div class="box"><h3>Kaynaklar</h3><ul class="src-list">${(t.sources || []).map(s => `<li>${esc(srcName(s))}</li>`).join("")}${(t.ayat || []).map(a => `<li>${esc(API.refLabel(a))}</li>`).join("")}</ul></div>
       <div class="pad" style="display:flex;gap:8px;margin:6px 0"><button class="btn btn-ghost btn-sm" id="rep">${ICON.flag} İçerik bildir</button><button class="btn btn-ghost btn-sm" data-act="share" data-title="${esc(t.title)}" data-text="${esc(t.title + " — " + t.summary)}">${ICON.share} Paylaş</button></div>
       ${(() => { const i = c.topics.indexOf(t), pv = c.topics[i - 1], nx = c.topics[i + 1]; return (pv || nx) ? `<div class="pad topic-nav" style="display:flex;gap:8px;margin:14px 0 4px">${pv ? `<a class="btn btn-ghost btn-sm" style="flex:1;justify-content:flex-start;min-width:0" href="#/konu/${pv.id}">${ICON.back}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(pv.title)}</span></a>` : `<span style="flex:1"></span>`}${nx ? `<a class="btn btn-ghost btn-sm" style="flex:1;justify-content:flex-end;min-width:0" href="#/konu/${nx.id}"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(nx.title)}</span>${ICON.back.replace("<svg", '<svg style="transform:scaleX(-1)"')}</a>` : `<span style="flex:1"></span>`}</div>` : ""; })()}
+      <div class="box" id="sinav"></div>
       <section class="sec"><div class="sec-h"><h2>İlgili <em>konular</em></h2></div><div class="rail">${related.map(x => topicCard(x, c)).join("")}</div></section>`;
     Covers.ids().then(ids => { if (!ids.has(t.id) && API.imageReady() && !Covers.blocked()) { Covers.queue.unshift({ t, c }); Covers.run(); } });
     const tc = $("#tc", v); Scenes.thumb(tc, t.scene || c.scene, Scenes.hash(t.id) % 9);
     let anim = true, t0 = performance.now(); const tick = () => { if (!anim || !tc.isConnected) return; const x = tc.getContext("2d"); Scenes.draw(x, tc.width, tc.height, t.scene || c.scene, (performance.now() - t0) / 1000 + 2, ((performance.now() - t0) / 14000) % 1, "slow", Scenes.hash(t.id) % 9); requestAnimationFrame(tick); }; tick(); cleanup.push(() => anim = false);
     $("#fav", v).onclick = (e) => { const on = Store.toggleFav("t:" + t.id); e.currentTarget.innerHTML = on ? ICON.heartF : ICON.heart; toast(on ? "Favorilere eklendi" : "Favorilerden çıkarıldı"); };
     $("#rep", v).onclick = () => reportModal("t:" + t.id, t.title);
+    sinavKur($("#sinav", v), t, c);
     let lp = null;
     $("#prev", v).onclick = async () => {
       if (lp) { lp.stop(); lp = null; $("#pvWrap").style.display = "none"; return; }
@@ -286,6 +288,38 @@
       if (el) setupRecitation(el, $("#rcAll"));
     }
   });
+  /* ---------- Konu sonu mini sınav ---------- */
+  function sinavKur(el, t, c) {
+    const en = Store.get("sinav", {})[t.id];
+    el.innerHTML = `<h3>Mini sınav</h3><p style="margin:0 0 12px;color:var(--muted);font-size:14px">${en ? `En iyi sonucun: ${en}/5. Yeniden denersen tekrar soruları değişir.` : "Okuduğunu beş soruda yokla. Son sorular aynı kategorideki diğer konulardan gelir."}</p><button class="btn btn-gold">${en ? "Yeniden çöz" : "Sınavı başlat"}</button>`;
+    $("button", el).onclick = () => {
+      const qs = sinavSorulari(t, c); let i = 0, puan = 0; const yan = [];
+      const ciz = () => {
+        if (i >= qs.length) {
+          Store.upd("sinav", {}, o => { o[t.id] = Math.max(o[t.id] || 0, puan); return o; });
+          el.innerHTML = `<h3>${puan}/${qs.length} doğru</h3><p style="margin:0 0 10px;color:var(--muted);font-size:14px">${puan === qs.length ? "Hepsi doğru, maşallah." : "Yanlışların konularına dönüp bir daha okuyabilirsin."}</p>${yan.map(y => { const x = topicById(y.k); return `<div class="sn-y"><b>${esc(y.q)}</b><span>${esc(y.d)}</span>${x && x.t.id !== t.id ? `<a href="#/konu/${y.k}">${esc(x.t.title)}</a>` : ""}</div>`; }).join("")}<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn btn-line" id="snT">Tekrar çöz</button>${(() => { const nx = c.topics[c.topics.indexOf(t) + 1]; return nx ? `<a class="btn btn-gold" href="#/konu/${nx.id}">Sıradaki: ${esc(nx.title)}</a>` : ""; })()}</div>`;
+          $("#snT", el).onclick = () => { sinavKur(el, t, c); $("button", el).click(); }; return;
+        }
+        const s = qs[i], x = topicById(s.k);
+        el.innerHTML = `<div class="sn-h"><span>Soru ${i + 1}/${qs.length}</span><span>${s.k === t.id ? "" : "Tekrar: " + esc(x.t.title)}</span></div><h3>${esc(s.q)}</h3><div class="sn-a">${s.a.map(a => `<button>${esc(a)}</button>`).join("")}</div>`;
+        $$(".sn-a button", el).forEach((b, k) => b.onclick = () => {
+          const ok = s.a[k] === s.d; if (ok) puan++; else yan.push(s);
+          $$(".sn-a button", el).forEach((y, j) => { y.disabled = true; if (s.a[j] === s.d) y.classList.add("ok"); else if (y === b) y.classList.add("no"); });
+          const n = document.createElement("button"); n.className = "btn btn-gold"; n.style.marginTop = "12px"; n.textContent = i + 1 < qs.length ? "Sonraki soru" : "Sonucu gör"; n.onclick = () => { i++; ciz(); }; el.append(n); n.focus({ preventScroll: true });
+        });
+      };
+      ciz();
+    };
+  }
+  /* ---------- Seri: oynatma listesi (l0, l1…) ya da kategori (k-peygamberler) ---------- */
+  function seriBul(key, vids) {
+    if (!key) return null;
+    if (key.startsWith("l")) { const p = Store.get("playlists", [])[+key.slice(1)]; return p && { ad: p.name, v: p.items.map(id => vids.find(x => x.id === id)).filter(Boolean) }; }
+    const c = CATEGORIES.find(x => "k-" + x.id === key); if (!c) return null;
+    const sira = c.topics.map(t => t.id);
+    return { ad: c.name, v: vids.filter(x => sira.includes(x.topicId)).sort((a, b) => sira.indexOf(a.topicId) - sira.indexOf(b.topicId) || a.createdAt - b.createdAt) };
+  }
+  const seriKart = (s, key) => { const bit = s.v.filter(x => { const p = Store.progress(x.id); return p && p.t / p.d > .95; }).length, ilk = s.v.find(x => { const p = Store.progress(x.id); return !p || p.t / p.d <= .95; }) || s.v[0]; return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><button class="btn btn-gold btn-sm" data-go="#/izle/${ilk.id}?seri=${key}">${ICON.play} ${bit ? "Devam et" : "Seriyi oynat"}</button><span style="font-size:13px;color:var(--muted)">${bit}/${s.v.length} izlendi</span></div>`; };
   /* ---------- Ayet tilaveti: tek ayet ya da sırayla tümü ---------- */
   function setupRecitation(root, allBtn) {
     const rows = $$(".ayah[data-g]", root); if (!rows.length) { if (allBtn) allBtn.hidden = true; return; }
@@ -571,7 +605,7 @@
   });
 
   /* ================= OYNATICI ================= */
-  route(/^\/izle\/([\w-]+)$/, async (v, m) => {
+  route(/^\/izle\/([\w-]+)$/, async (v, m, q) => {
     const rec = await Store.getVideo(m[1]).catch(() => null);
     if (!rec) { v.innerHTML = empty("Video bulunamadı (bu cihazda kayıtlı değil)."); return; }
     Store.addHistory({ id: rec.id, title: rec.title, cat: rec.topicId ? topicById(rec.topicId)?.c.id : null }); Store.upd("views", {}, o => { o[rec.id] = (o[rec.id] || 0) + 1; return o; });
@@ -579,6 +613,7 @@
     const url = rec.blob ? URL.createObjectURL(rec.blob) : rec.url; const vtt = URL.createObjectURL(new Blob([rec.vtt || "WEBVTT\n"], { type: "text/vtt" }));
     cleanup.push(() => { if (rec.blob) URL.revokeObjectURL(url); URL.revokeObjectURL(vtt); });
     const all = await Store.allVideos().catch(() => []); const rel = all.filter(x => x.id !== rec.id).slice(0, 8);
+    const seriK = q?.get("seri"), seri = seriBul(seriK, all), si = seri ? seri.v.findIndex(x => x.id === rec.id) : -1, sonraki = si >= 0 ? seri.v[si + 1] : null;
     const topic = rec.topicId ? topicById(rec.topicId) : null; const relTopics = topic ? topic.c.topics.filter(x => x.id !== topic.t.id).slice(0, 6) : [];
     const portrait = rec.h > rec.w; rec.mime = rec.mime || (rec.blob?.type) || "video/mp4"; const ext = rec.mime.includes("webm") ? "webm" : "mp4";
     if (!url) { v.innerHTML = empty("Bu videonun dosyasına ulaşılamadı (bulut bağlantısı yok)."); return; }
@@ -588,13 +623,20 @@
       <div class="vmeta"><h1>${esc(rec.title)}</h1><div style="font-size:12.5px;color:var(--muted);margin-top:4px">${new Date(rec.createdAt).toLocaleDateString("tr-TR")} · ${rec.w}×${rec.h} · ${ext.toUpperCase()} · Ses: ${esc(rec.voice)} · ${statusLabel(rec.status)}</div>
         <div class="acts"><button class="btn btn-ghost btn-sm" id="fav">${Store.isFav(rec.id) ? ICON.heartF : ICON.heart} Favori</button><button class="btn btn-ghost btn-sm" id="shr">${ICON.share} Paylaş</button><button class="btn btn-gold btn-sm" id="igB">📸 Instagram için hazırla</button><button class="btn btn-ghost btn-sm" id="phB">${ICON.dl} Fotoğraflar'a kaydet</button>${rec.url4k ? `<a class="btn btn-ghost btn-sm" href="${esc(rec.url4k)}" target="_blank" rel="noopener">${ICON.dl} 4K indir</a>` : ""}<a class="btn btn-ghost btn-sm" href="${esc(url)}" ${rec.blob ? "" : 'target="_blank" rel="noopener"'} download="SIRAC-${rec.title.replace(/[^\wğüşıöçĞÜŞİÖÇ -]/g, "").slice(0, 40).trim().replace(/\s+/g, "-")}.${ext}">${ICON.dl} İndir</a><button class="btn btn-ghost btn-sm" id="srcB">${ICON.book} Kaynaklar</button><button class="btn btn-ghost btn-sm" id="plB">${ICON.list} Listeye ekle</button><button class="btn btn-ghost btn-sm" id="rep">${ICON.flag} Bildir</button></div>
         <div class="box" style="margin:0"><h3>Özet</h3><p style="margin:0;font-size:14px;color:#e2ddd0">${esc(topic ? topic.t.summary : (rec.script || []).map(s => s.text).join(" ").slice(0, 600))}</p></div></div>
+      ${si >= 0 ? `<div class="box seri"><h3>${esc(seri.ad)} · ${si + 1}/${seri.v.length}</h3>${seri.v.map((x, k) => `<a href="#/izle/${x.id}?seri=${seriK}" class="${k === si ? "on" : ""}"><b>${k + 1}</b>${esc(x.title)}</a>`).join("")}</div>` : ""}
       ${rel.length ? `<section class="sec"><div class="sec-h"><h2>İlgili <em>videolar</em></h2></div><div class="rail">${rel.map(videoCard).join("")}</div></section>` : ""}
       ${relTopics.length ? `<section class="sec"><div class="sec-h"><h2>Devam <em>konuları</em></h2></div><div class="rail">${relTopics.map(t => topicCard(t, topic.c)).join("")}</div></section>` : ""}`;
     const vid = $("#vid"), pl = $("#pl"); const tr = vid.textTracks[0]; if (tr) tr.mode = "hidden";
     // kaldığın yerden devam: Safari süre bilgisi gelmeden konumu yok sayar
     const pr = Store.progress(rec.id); if (pr && pr.t > 3 && pr.t / pr.d < .95) { const go = () => { try { vid.currentTime = pr.t; } catch { } }; if (vid.readyState >= 1) go(); else vid.addEventListener("loadedmetadata", go, { once: true }); }
     vid.onerror = () => { const n = document.createElement("div"); n.className = "notice"; n.innerHTML = rec.blob ? "Video bu tarayıcıda oynatılamadı. İndir düğmesiyle dosyayı kaydedip başka oynatıcıda açabilirsin." : `Video yüklenemedi. GitHub Pages yayını birkaç dakika sürebilir; biraz sonra tekrar dene.`; $(".vmeta")?.prepend(n); };
-    vid.onended = () => Store.setProgress(rec.id, vid.duration || rec.duration, vid.duration || rec.duration);
+    vid.onended = () => {
+      Store.setProgress(rec.id, vid.duration || rec.duration, vid.duration || rec.duration);
+      if (!sonraki || !pl.isConnected) return;
+      let n = 6; const k = document.createElement("div"); k.className = "sonraki"; k.innerHTML = `<div><small>Sıradaki</small><b>${esc(sonraki.title)}</b><button class="btn btn-gold btn-sm">Oynat (<i>${n}</i>)</button><button class="btn btn-ghost btn-sm">Vazgeç</button></div>`; pl.append(k);
+      const git = () => { clearInterval(iv); location.hash = `#/izle/${sonraki.id}?seri=${seriK}`; }, iv = setInterval(() => { if (--n <= 0) git(); else $("i", k).textContent = n; }, 1000);
+      const [a, b] = $$("button", k); a.onclick = git; b.onclick = () => { clearInterval(iv); k.remove(); }; cleanup.push(() => clearInterval(iv));
+    };
     const upd = () => { const p = vid.duration ? vid.currentTime / vid.duration : 0; $("#fill").style.width = p * 100 + "%"; $("#knob").style.left = p * 100 + "%"; $("#tm").textContent = `${fmtT(vid.currentTime)} / ${fmtT(isFinite(vid.duration) ? vid.duration : rec.duration)}`; };
     vid.ontimeupdate = () => { upd(); if (Math.floor(vid.currentTime) % 3 === 0) Store.setProgress(rec.id, vid.currentTime, vid.duration || rec.duration); };
     vid.onplay = () => $("#pp").innerHTML = ICON.pause; vid.onpause = () => $("#pp").innerHTML = ICON.play;
@@ -708,7 +750,7 @@
     if (tab === "favoriler") { const f = Store.get("favs", []); pc.innerHTML = f.length ? `<div class="list">${f.map(id => { if (id.startsWith("t:")) { const r = topicById(id.slice(2)); return r ? `<div class="row" data-go="#/konu/${r.t.id}"><div class="th"><canvas data-scene="${r.t.scene || r.c.scene}"></canvas></div><div class="tx"><b>${esc(r.t.title)}</b><span>${esc(r.c.name)}</span></div></div>` : ""; } const x = vids.find(y => y.id === id); return x ? `<div class="row" data-go="#/izle/${x.id}"><div class="th">${x.thumb ? `<img src="${x.thumb}" style="width:100%;height:100%;object-fit:cover">` : ""}</div><div class="tx"><b>${esc(x.title)}</b><span>Video</span></div></div>` : ""; }).join("")}</div>` : empty("Favorin yok."); }
     if (tab === "gecmis") { const h = Store.get("history", []); pc.innerHTML = h.length ? `<div class="list">${h.map(x => `<div class="row" data-go="${x.id.startsWith("t:") ? "#/konu/" + x.id.slice(2) : "#/izle/" + x.id}"><div class="tx"><b>${esc(x.title)}</b><span>${new Date(x.at).toLocaleString("tr-TR")}</span></div></div>`).join("")}</div><div class="pad" style="margin-top:10px"><button class="btn btn-ghost btn-sm" id="clrH">Geçmişi temizle</button></div>` : empty("İzleme geçmişin boş."); $("#clrH")?.addEventListener("click", () => { Store.set("history", []); Store.set("progress", {}); render(); }); }
     if (tab === "sorular") { const s = Store.get("questions", []); pc.innerHTML = s.length ? `<div class="list">${s.map((x, i) => `<div class="row" data-qi="${i}"><div class="tx"><b>${esc(x.q)}</b><span>${new Date(x.at).toLocaleString("tr-TR")} · ${esc(x.mode)}</span></div></div>`).join("")}</div>` : empty("Henüz soru sormadın."); $$("[data-qi]", pc).forEach(r => r.onclick = () => { const x = s[+r.dataset.qi]; modal(`<h2>${esc(x.q)}</h2><div class="msg" style="margin:0"><div class="md">${md(x.a || "")}</div></div><div style="display:flex;gap:8px;margin-top:12px"><a class="btn btn-gold btn-sm" href="#/sor?q=${encodeURIComponent(x.q)}" data-close>Tekrar sor</a><button class="btn btn-ghost btn-sm" data-close>Kapat</button></div>`); }); }
-    if (tab === "listeler") { const pls = Store.get("playlists", []); pc.innerHTML = pls.length ? pls.map((pl, i) => `<div class="box"><h3 style="display:flex;justify-content:space-between">${esc(pl.name)}<button class="btn btn-ghost btn-sm" data-dpl="${i}">Sil</button></h3>${pl.items.map(id => { const x = vids.find(y => y.id === id); return x ? `<div class="row" data-go="#/izle/${x.id}" style="margin-bottom:6px"><div class="tx"><b>${esc(x.title)}</b></div></div>` : ""; }).join("") || "<span style='color:var(--dim)'>Boş</span>"}</div>`).join("") : empty("Oynatma listen yok. Bir videoyu izlerken 'Listeye ekle'ye dokun."); $$("[data-dpl]", pc).forEach(b => b.onclick = () => { Store.upd("playlists", [], a => a.filter((_, i) => i !== +b.dataset.dpl)); render(); }); }
+    if (tab === "listeler") { const pls = Store.get("playlists", []); const ks = CATEGORIES.map(c => ["k-" + c.id, seriBul("k-" + c.id, vids)]).filter(([, s]) => s.v.length > 1); pc.innerHTML = ks.map(([k, s]) => `<div class="box"><h3>${esc(s.ad)} serisi</h3>${seriKart(s, k)}</div>`).join("") + (pls.length ? pls.map((pl, i) => `<div class="box"><h3 style="display:flex;justify-content:space-between">${esc(pl.name)}<button class="btn btn-ghost btn-sm" data-dpl="${i}">Sil</button></h3>${(() => { const sr = seriBul("l" + i, vids); return sr && sr.v.length ? seriKart(sr, "l" + i) : ""; })()}${pl.items.map(id => { const x = vids.find(y => y.id === id); return x ? `<div class="row" data-go="#/izle/${x.id}?seri=l${i}" style="margin-bottom:6px"><div class="tx"><b>${esc(x.title)}</b></div></div>` : ""; }).join("") || "<span style='color:var(--dim)'>Boş</span>"}</div>`).join("") : ks.length ? "" : empty("Oynatma listen yok. Bir videoyu izlerken 'Listeye ekle'ye dokun.")); $$("[data-dpl]", pc).forEach(b => b.onclick = () => { Store.upd("playlists", [], a => a.filter((_, i) => i !== +b.dataset.dpl)); render(); }); }
     $$("[data-act=del]", pc).forEach(b => b.onclick = async (e) => { e.stopPropagation(); if (!confirm("Video silinsin mi?")) return; await Store.delVideo(b.dataset.id); toast("Silindi"); render(); });
     paintThumbs(pc);
   });
