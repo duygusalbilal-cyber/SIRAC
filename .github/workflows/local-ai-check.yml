@@ -1,0 +1,22 @@
+name: Local AI code checks
+on:
+  push:
+    branches: [main, local-ai-validation]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  syntax:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m compileall -q tools
+      - run: python tools/local_ai_asset.py --help
+      - run: python tools/local_ai_video.py --help
+      - run: python tools/local_ai_scene.py --help
+      - run: python tools/local_ai_audio.py --help
+      - run: python tools/local_ai_enhance.py --help
+      - run: python tools/local_ai_rife.py --help
+      - run: python tools/local_ai_assemble.py --help
